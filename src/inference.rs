@@ -1,0 +1,148 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    process::{Command, Stdio},
+    time::Duration,
+};
+use wait_timeout::ChildExt;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Any,
+    Book,
+    Movie,
+    Music,
+    Series,
+}
+
+// Deliberately no action, provider, path, or URL field.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Search {
+    pub kind: Kind,
+    pub title: String,
+}
+
+pub fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+fn validate(raw: &str, q: &str) -> Option<Search> {
+    let s: Search =
+        serde_json::from_str(raw.trim().trim_end_matches("[end of text]").trim()).ok()?;
+    let tokens = words(&s.title);
+    let original = words(q);
+    if tokens.is_empty()
+        || s.title.len() > 160
+        || s.title
+            .chars()
+            .any(|c| c.is_control() || "/\\<>".contains(c))
+        || !tokens.iter().all(|w| original.contains(w))
+    {
+        return None;
+    }
+    Some(s)
+}
+pub fn ready() -> bool {
+    let Ok(mut f) = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/.local/model")) else {
+        return false;
+    };
+    let mut hash = Sha256::new();
+    std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.local/llama/llama-completion"
+    ))
+    .is_file()
+        && io::copy(&mut f, &mut hash).ok() == Some(396705472)
+        && format!("{:x}", hash.finalize())
+            == "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+}
+pub fn infer(q: &str) -> Option<Search> {
+    let prompt = format!(
+        r#"<|im_start|>system
+Extract a library search. Copy the work title exactly from the user. Omit instructions and media type. Use kind any when unspecified. Only output JSON.
+Find me the movie Arrival => {{"kind":"movie","title":"Arrival"}}
+Show me the book The Odyssey => {{"kind":"book","title":"The Odyssey"}}
+Play the album Blue => {{"kind":"music","title":"Blue"}}
+Find the series Dark => {{"kind":"series","title":"Dark"}}<|im_end|>
+<|im_start|>user
+{q} /no_think<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+"#
+    );
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", include_str!("../scripts/infer.sh")])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let sent = child.stdin.take()?.write_all(prompt.as_bytes()).is_ok();
+    match child.wait_timeout(Duration::from_secs(25)) {
+        Ok(Some(status)) if status.success() && sent => {}
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    }
+    let mut out = String::new();
+    child
+        .stdout
+        .take()?
+        .take(1025)
+        .read_to_string(&mut out)
+        .ok()?;
+    if out.len() > 1024 {
+        return None;
+    }
+    validate(&out, q)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_hostile_plans() {
+        for raw in [
+            r#"{"kind":"book","title":"Dune","action":"share"}"#,
+            r#"{"kind":"shell","title":"Dune"}"#,
+            r#"{"kind":"any","title":"../Dune"}"#,
+            r#"{"kind":"movie","title":"Dune Returns"}"#,
+            r#"{"kind":"any","title":"Dune","url":"https://bad"}"#,
+            "not json",
+        ] {
+            assert!(validate(raw, "Dune").is_none())
+        }
+    }
+    #[test]
+    #[ignore = "requires verified local model and bubblewrap"]
+    fn real_model() {
+        assert!(ready());
+        for (q, k) in [
+            ("Find the movie Dune", Kind::Movie),
+            ("Find the book Frankenstein", Kind::Book),
+            ("Play the album Blue", Kind::Music),
+            ("Find the series Dark", Kind::Series),
+        ] {
+            let s = infer(q).expect(q);
+            println!("{q} -> {s:?}");
+            assert_eq!(s.kind, k);
+            assert_eq!(
+                s.title.to_lowercase(),
+                q.split_whitespace().last().unwrap().to_lowercase()
+            );
+        }
+    }
+}
