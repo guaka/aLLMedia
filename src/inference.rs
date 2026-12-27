@@ -48,7 +48,28 @@ fn validate(raw: &str, q: &str) -> Option<Search> {
     }
     Some(s)
 }
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const RUNNER: &str = include_str!("../scripts/infer-mac.sh");
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const RUNNER: &str = include_str!("../scripts/infer.sh");
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64")
+)))]
+const RUNNER: &str = "";
+
 pub fn ready() -> bool {
+    if std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
+        return false;
+    }
+    if RUNNER.is_empty() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if !std::path::Path::new("/usr/bin/sandbox-exec").is_file() {
+        return false;
+    }
+
     let Ok(mut f) = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/.local/model")) else {
         return false;
     };
@@ -80,7 +101,7 @@ Find the series Dark => {{"kind":"series","title":"Dark"}}<|im_end|>
 "#
     );
     let mut child = Command::new("/bin/sh")
-        .args(["-c", include_str!("../scripts/infer.sh")])
+        .args(["-c", RUNNER])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env_clear()
         .stdin(Stdio::piped())
@@ -127,7 +148,7 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "requires verified local model and bubblewrap"]
+    #[ignore = "requires verified local model and OS sandbox"]
     fn real_model() {
         assert!(ready());
         for (q, k) in [

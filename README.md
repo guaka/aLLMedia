@@ -1,5 +1,7 @@
 # Media Finder
 
+See [Try Media Finder on a Mac](MAC.md) for the experimental macOS launcher and standalone sample preview. The Rust library exposes status and validated search independently of the HTTP server.
+
 Read-only local search for books, movies, music and series. This first Linux x86-64 build uses a Rust loopback service, an embedded Svelte interface and an in-memory SQLite index. The model extracts a title and category. Rust does the matching.
 
 ## Run
@@ -25,7 +27,7 @@ The scanner uses filenames and extensions only. It skips hidden entries and syml
 ## Trust boundaries
 
 - Setup downloads [Qwen3 0.6B Q4_K_M](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) and [llama.cpp b13735](https://github.com/ggml-org/llama.cpp/releases/tag/b13735). It checks pinned SHA-256 digests before installation. Keep the checkout and ignored .local directory private and trusted. The app verifies the model at startup. It does not update itself.
-- The inference subprocess receives just the prompt over stdin. Bubblewrap isolates networking and mounts a minimal runtime, model, grammar, system libraries and private process view. The runner limits memory, time and generated tokens. Failure falls back to keyword search without retrying outside the sandbox.
+- The inference subprocess receives just the prompt over stdin. On Apple Silicon the launcher tests a deny-by-default sandbox-exec policy with CPU and wall-clock limits. On Linux, Bubblewrap isolates networking and mounts a minimal runtime, model, grammar, system libraries and private process view. The Linux runner limits memory, time and generated tokens. Failure falls back to keyword search without retrying outside the sandbox.
 - Rust accepts only a media category and title with words from the query. A user-selected category takes priority. Model errors can still omit words or pick a wrong category. Check the displayed interpretation and switch to literal search when needed.
 - The browser uses a random per-run link, loopback binding, exact host and origin checks, a session header and a restrictive content security policy. Keep the link private. The session token stays in tab storage. Do not expose the port through a proxy. The service assumes a trusted local machine.
 - No search logs, telemetry, remote providers, signing, automation, file opening, downloads or sharing. Filename indexing does not establish that a file is safe. Before adding any such actions, implement a separate permission boundary, explicit approval, content validation and isolation appropriate to that action.

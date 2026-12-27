@@ -27,12 +27,35 @@
       "M9 17V6L20 3V15 M9 17a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0 M20 15a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0",
     series: "M3 6H21V19H3Z M8 22H16 M8 2L12 6L16 2",
   };
-  const token = location.hash.slice(1) || sessionStorage.getItem("access");
-  if (location.hash) {
+  import examples from "./examples.txt?raw";
+  const preview = location.protocol === "file:";
+  const token = preview
+    ? null
+    : location.hash.slice(1) || sessionStorage.getItem("access");
+  if (!preview && location.hash) {
     history.replaceState(null, "", "/");
     sessionStorage.setItem("access", token);
   }
   async function post(url, data) {
+    if (preview) {
+      if (url === "/status") return { demo: true, model: false };
+      const words = data.q.trim().toLowerCase().split(/\s+/);
+      const items = examples
+        .trim()
+        .split("\n")
+        .map((line) => {
+          const [kind, title, detail] = line.split("|");
+          return { kind, title, detail };
+        })
+        .filter(
+          (item) =>
+            (data.kind === "any" || item.kind === data.kind) &&
+            words.every((word) =>
+              (item.title + " " + item.detail).toLowerCase().includes(word),
+            ),
+        );
+      return { items, plan: { title: data.q, kind: data.kind }, used: false };
+    }
     const response = await fetch(url, {
       method: "POST",
       headers: { "X-Media-Finder": token, "Content-Type": "application/json" },
@@ -99,7 +122,11 @@
         disabled={!status.model || busy}
         bind:checked={ai}
       />
-      {status.model ? "Use Qwen3 0.6B" : "Keyword search · Model unavailable"}
+      {preview
+        ? "Offline preview · Keywords only"
+        : status.model
+          ? "Use Qwen3 0.6B"
+          : "Keyword search · Model unavailable"}
     </label>
     <button
       disabled={busy}
