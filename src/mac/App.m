@@ -195,8 +195,21 @@ static NSView *spacer(void) {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    [self buildWindowWithChats:readChats()];
+    [_window center];
+    [_window makeKeyAndOrderFront:nil];
+    [self updateTabs];
+    [self render];
+    [_table scrollPoint:_tab.origin];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self focus:nil];
+    [self loadLibrary:@{@"action":@"start"}];
+    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
+}
+
+- (void)buildWindowWithChats:(NSDictionary *)state {
     _tabs = [NSMutableArray array];
-    _tab = restoreChats(readChats(),_tabs);
+    _tab = restoreChats(state,_tabs);
     if (!_tab) { _tab = [AMSearchTab new]; [_tabs addObject:_tab]; }
     _rows = [NSMutableArray array];
     _library = @[];
@@ -322,15 +335,6 @@ static NSView *spacer(void) {
         [bottom.trailingAnchor constraintEqualToAnchor:tabBar.trailingAnchor],
         [bottom.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-12]
     ]];
-    [_window center];
-    [_window makeKeyAndOrderFront:nil];
-    [self updateTabs];
-    [self render];
-    [_table scrollPoint:_tab.origin];
-    [NSApp activateIgnoringOtherApps:YES];
-    [self focus:nil];
-    [self loadLibrary:@{@"action":@"start"}];
-    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
 }
 
 - (void)settings:(id)sender {

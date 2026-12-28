@@ -1,0 +1,248 @@
+// Exercise the real table and asynchronous requests without showing a window,
+// saving chats, or handing media to AVFoundation.
+@interface FixtureApp : AMApp
+@property(nonatomic, strong) NSMutableArray *selections;
+@end
+@implementation FixtureApp
+- (void)scheduleSave {}
+- (void)play:(NSDictionary *)item {
+    [self.selections addObject:item[@"media"]];
+    [self setValue:item forKey:@"playing"];
+}
+@end
+
+static NSArray *fixtureLibrary(void) {
+    return @[
+        @{@"title":@"Novel",@"kind":@"book",@"detail":@"PDF",@"media":@"pdf"},
+        @{@"title":@"Blue",@"kind":@"music",@"media":@"song"},
+        @{@"title":@"Unavailable",@"kind":@"music"},
+        @{@"title":@"Film",@"kind":@"movie",@"media":@"video",@"uid":@"saved"}
+    ];
+}
+
+static NSDictionary *fixtureResponse(NSDictionary *data) {
+    NSString *action = data[@"action"];
+    if ([action isEqual:@"providerConnect"]) {
+        if (data[@"client"]) return @{@"servers":@[]};
+        if ([data[@"url"] isEqual:@"offline"]) return @{@"error":@"Offline"};
+        return @{@"url":data[@"url"],@"token":@"fixture"};
+    }
+    if ([action isEqual:@"providerSave"]) {
+        if (data[@"disconnect"]) return nil;
+        assert([data[@"url"] isEqual:@"https://plex.example.org"]);
+        assert([data[@"token"] isEqual:@"fixture"]);
+        return @{};
+    }
+    if ([action isEqual:@"play"]) return nil;
+    if ([action isEqual:@"providerPlay"]) {
+        if ([data[@"version"] isEqual:@0]) return @{@"stale":@YES};
+        if ([data[@"target"] isEqual:@"speaker"]) return @{@"sent":@YES};
+        if ([data[@"track"] isEqual:@"empty"]) return @{@"targets":@[]};
+        return nil;
+    }
+    if ([action isEqual:@"add"] || [action isEqual:@"start"])
+        return @{@"items":fixtureLibrary(),@"added":@4};
+    if ([action isEqual:@"route"]) {
+        NSString *message = data[@"message"];
+        if ([message isEqual:@"why"]) return @{@"chat":@YES};
+        if ([message isEqual:@"pause"]) return @{@"command":message};
+        if ([message isEqual:@"help"]) return @{@"answer":@"Help text"};
+        if ([message isEqual:@"invalid"]) return nil;
+        return @{@"plan":@{@"term":message,@"kind":@"any",@"private":data[@"private"]}};
+    }
+    if ([action isEqual:@"search"]) {
+        if ([data[@"plan"][@"private"] boolValue])
+            return @{@"items":@[fixtureLibrary()[1]],@"play":fixtureLibrary()[1]};
+        return @{@"items":fixtureLibrary(),@"fallback":@YES};
+    }
+    if ([action isEqual:@"catalog"]) {
+        assert(![data[@"plan"][@"private"] boolValue]);
+        NSString *kind = data[@"kind"];
+        if ([kind isEqual:@"series"]) return nil;
+        NSDictionary *row = [kind isEqual:@"book"] ?
+            @{@"source":@"Gutenberg",@"title":@"Text",@"pg":@"84"} :
+            @{@"source":@"IMDb",@"title":kind,@"url":@"https://www.imdb.com/",
+              @"watch":@"https://www.justwatch.com/"};
+        return @{@"source":kind,@"items":@[row]};
+    }
+    if ([action isEqual:@"reply"]) {
+        NSArray *results = data[@"context"][@"results"];
+        assert(results.count == 6 && [data[@"context"][@"recent"] count] == 3);
+        for (NSDictionary *row in results) assert(row.count == 2 && row[@"title"] && row[@"detail"]);
+        return @{@"answer":@"Line one\nLine two",@"modelName":@"Fixture"};
+    }
+    if ([action isEqual:@"download"]) {
+        assert([data[@"pg"] isEqual:@"84"]);
+        return @{@"title":@"Text",@"kind":@"book",@"pg":@"84"};
+    }
+    if ([action isEqual:@"modelProgress"]) return @{@"received":@5,@"total":@10};
+    if ([action isEqual:@"downloadModel"]) return @{@"active":@"test",@"name":@"Fixture"};
+    abort();
+}
+
+static void awaitResult(BOOL (^ready)(void)) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+    while (!ready()) {
+        assert(deadline.timeIntervalSinceNow > 0);
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+}
+
+static void checkConnections(void) {
+    AMConnection *plex = [[AMConnection alloc] initWithName:@"Plex"];
+    NSTextField *status = [plex valueForKey:@"status"];
+    NSButton *primary = [plex valueForKey:@"primary"];
+    NSButton *remove = [plex valueForKey:@"remove"];
+    NSString *connected = status.stringValue;
+    [plex check:@{} urls:@[@"offline",@"https://plex.example.org"] index:0];
+    assert(!primary.enabled && [remove.title isEqual:@"Cancel"]);
+    awaitResult(^BOOL{ return primary.enabled; });
+    assert([status.stringValue isEqual:connected]);
+    [plex check:@{} urls:@[@"offline"] index:0];
+    awaitResult(^BOOL{ return primary.enabled; });
+    assert([status.stringValue isEqual:@"Offline"] && !remove.hidden);
+    [plex remove:nil];
+    assert([status.stringValue containsString:@"Could not remove"]);
+    [plex check:@{} urls:@[@"offline"] index:0];
+    [plex remove:nil];
+    assert([status.stringValue isEqual:connected]);
+    [plex pair:@{@"action":@"providerConnect",@"client":@"fixture"} remaining:1];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"No secure"]; });
+
+    AMApp *app = [AMApp new];
+    [app setValue:status forKey:@"status"];
+    NSMutableDictionary *item = [@{@"title":@"Blue",@"track":@"empty",
+        @"source":@"Music Assistant",@"version":@0} mutableCopy];
+    [app play:item];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"Search again"]; });
+    item[@"version"] = @1;
+    [app play:item];
+    awaitResult(^BOOL{ return [status.stringValue isEqual:@"No players available."]; });
+    NSUInteger ticket = [[app valueForKey:@"selection"] unsignedIntegerValue];
+    [app playConnected:item target:@{@"name":@"Kitchen",@"id":@"speaker"} ticket:ticket];
+    awaitResult(^BOOL{ return [status.stringValue isEqual:@"Sent Blue to Kitchen"]; });
+    item[@"track"] = @"missing";
+    [app play:item];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"playback failed"]; });
+    [app play:@{@"media":@"missing"}];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"local file is missing"]; });
+    assert(![app valueForKey:@"playing"]);
+    puts("PASS provider retry, cancellation, stale tracks and playback errors");
+}
+
+static void checkWorkflow(void) {
+    FixtureApp *app = [FixtureApp new];
+    app.selections = [NSMutableArray array];
+    [app buildWindowWithChats:nil];
+    [app updateTabs];
+    [app render];
+    NSWindow *window = [app valueForKey:@"window"];
+    [window.contentView layoutSubtreeIfNeeded];
+    assert(!window.visible);
+    NSTableView *table = [app valueForKey:@"table"];
+    NSTextField *editor = [app valueForKey:@"editor"];
+    NSTextField *status = [app valueForKey:@"status"];
+    NSButton *privacy = [app valueForKey:@"private"];
+    AMSearchTab *tab = [app valueForKey:@"tab"];
+    assert(editor.action == @selector(send:) && editor.target == app);
+    assert(table.numberOfRows == 0 && ![[app valueForKey:@"empty"] isHidden]);
+    [app add:@[@"/fixture"] kind:@"any"];
+    awaitResult(^BOOL{ return table.numberOfRows == 5; });
+    assert([status.stringValue isEqual:@"4 new files added"]);
+    assert([[app valueForKey:@"empty"] isHidden]);
+    id (^view)(NSInteger) = ^id(NSInteger row) {
+        return [app tableView:table viewForTableColumn:nil row:row];
+    };
+    assert([[view(0) stringValue] isEqual:@"Your library"]);
+    assert([app tableView:table heightOfRow:0] < [app tableView:table heightOfRow:1]);
+    NSStackView *pdf = view(1), *song = view(2), *video = view(4);
+    assert([[pdf.arrangedSubviews.lastObject title] isEqual:@"Read PDF"]);
+    assert(song.arrangedSubviews.count == 5 && video.arrangedSubviews.count == 3);
+    assert([[video.arrangedSubviews.lastObject title] isEqual:@"Watch"]);
+
+    void (^send)(NSString *) = ^(NSString *text) {
+        editor.stringValue = text;
+        [app send:editor];
+    };
+    send(@"  ");
+    send(@"invalid");
+    assert(!tab.turns.count && [editor.stringValue isEqual:@"invalid"] && status.stringValue.length);
+    send(@"pause");
+    assert([tab.turns.lastObject[@"answer"] isEqual:@"Nothing is playing."]);
+    send(@"help");
+    assert([[view(2) stringValue] isEqual:@"help"]);
+    assert([[view(3) stringValue] isEqual:@"Help text"]);
+    privacy.state = NSControlStateValueOn;
+    send(@"  Blue  ");
+    awaitResult(^BOOL{ return app.selections.count == 1; });
+    NSDictionary *first = tab.turns.lastObject;
+    assert([first[@"message"] isEqual:@"Blue"] && [first[@"note"] containsString:@"Private"]);
+    assert(!first[@"groups"] && [app.selections.firstObject isEqual:@"song"]);
+    privacy.state = NSControlStateValueOff;
+    send(@"all");
+    NSDictionary *search = tab.turns.lastObject;
+    awaitResult(^BOOL{
+        return tab.remote.count == 3 && [search[@"groups"][1][@"text"] containsString:@"unavailable"];
+    });
+    assert([first[@"collapsed"] boolValue] && [search[@"note"] containsString:@"Keyword fallback"]);
+    NSArray *rows = [app valueForKey:@"rows"];
+    NSInteger index = [rows indexOfObjectIdenticalTo:search];
+    NSStackView *question = view(index);
+    AMButton *toggle = (AMButton *)question.arrangedSubviews.lastObject;
+    assert(toggle.action == @selector(toggle:) && toggle.payload == search);
+    NSInteger expanded = table.numberOfRows;
+    [app toggle:toggle];
+    assert(table.numberOfRows == index+1);
+    question = view(index);
+    assert([[question.arrangedSubviews.lastObject title] isEqual:@"Show Results"]);
+    [app toggle:toggle];
+    assert(table.numberOfRows == expanded);
+    send(@"why");
+    assert([tab.turns.lastObject[@"answer"] isEqual:@"Thinking locally…"]);
+    awaitResult(^BOOL{ return tab.turns.lastObject[@"note"] != nil; });
+    NSTextField *answer = view(expanded+1);
+    assert(answer.selectable && [answer.stringValue containsString:@"Line two"]);
+    assert([app tableView:table heightOfRow:expanded+1] > [app tableView:table heightOfRow:expanded]);
+
+    NSDictionary *group = search[@"groups"][2];
+    NSInteger book = [rows indexOfObjectIdenticalTo:group]+1;
+    NSStackView *bookRow = view(book);
+    AMButton *download = (AMButton *)bookRow.arrangedSubviews.lastObject;
+    assert(download.action == @selector(keep:));
+    [app keep:download];
+    assert(!download.enabled);
+    awaitResult(^BOOL{ return download.enabled && [search[@"note"] containsString:@"fallback"]; });
+    bookRow = view(book);
+    assert([[bookRow.arrangedSubviews.lastObject title] isEqual:@"Read EPUB"]);
+    assert([group[@"items"][0][@"local"][@"pg"] isEqual:@"84"]);
+
+    [app control:@{@"command":@"next"}];
+    assert([app.selections.lastObject isEqual:@"video"]);
+    [app control:@{@"command":@"previous"}];
+    assert([app.selections.lastObject isEqual:@"song"]);
+    [app control:@{@"command":@"select",@"index":@(-1)}];
+    assert([app.selections.lastObject isEqual:@"video"]);
+    [app control:@{@"command":@"skip"}];
+    [app control:@{@"command":@"select",@"index":@3}];
+    assert(app.selections.count == 4);
+    [app control:@{@"command":@"stop"}];
+    assert(![app valueForKey:@"playing"]);
+    tab.matches = @[];
+    assert([[app control:@{@"command":@"play"}] hasPrefix:@"No playable"]);
+    tab.plan = @{@"kind":@"movie"};
+    [app control:@{@"command":@"music"}];
+    assert([app.selections.lastObject isEqual:@"song"]);
+
+    AMButton *model = [AMButton new];
+    model.payload = @{@"action":@"downloadModel",@"id":@"test",@"name":@"Fixture"};
+    [app modelAction:model];
+    NSTimer *timer = [app valueForKey:@"progressTimer"];
+    assert(timer.valid);
+    [timer fire];
+    assert([[[app valueForKey:@"model"] stringValue] containsString:@"50%"]);
+    awaitResult(^BOOL{ return !timer.valid; });
+    assert([[[app valueForKey:@"model"] stringValue] containsString:@"Fixture"]);
+    window.delegate = nil;
+    [window close];
+    puts("PASS offline library, chat, catalog, save, playback selection and model lifecycle");
+}

@@ -1,16 +1,61 @@
 #import "Native.h"
 #include <assert.h>
 
-// Reader extraction is independent of the window, Rust bridge and saved state.
-char *am_call(const char *request) { abort(); }
-void am_release(char *reply) { abort(); }
+static NSData *epub;
+static NSDictionary *position;
+char *am_call(const char *request) {
+    NSData *bytes = [NSData dataWithBytes:request length:strlen(request)];
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL];
+    assert([data[@"action"] isEqual:@"position"] && [data[@"key"] isEqual:@"fixture"]);
+    if (data[@"position"]) position = data[@"position"];
+    NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"value":position} options:0 error:NULL];
+    return strndup(result.bytes,result.length);
+}
+void am_release(char *reply) { free(reply); }
 void am_read(const char *identifier, bool downloaded, bool pdf,
-             void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) { abort(); }
+             void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) {
+    assert(downloaded && !pdf && !strcmp(identifier,"84"));
+    consume(epub.bytes,epub.length,"fixture",context);
+}
+
+static void checkNavigation(void) {
+    [NSApplication sharedApplication];
+    assert(![AMReader loadBook:@{@"title":@"Missing"}]);
+    NSDictionary *book = [AMReader loadBook:@{@"title":@"Book",@"pg":@"84"}];
+    position = @{@"index":@99,@"theme":@"Sepia",@"font":@28};
+    AMReader *reader = [[AMReader alloc] initWithBook:book];
+    NSButton *back = [reader valueForKey:@"back"], *next = [reader valueForKey:@"next"];
+    NSPopUpButton *jump = [reader valueForKey:@"jump"], *theme = [reader valueForKey:@"theme"];
+    NSTextView *text = [reader valueForKey:@"text"];
+    assert(!text.editable && [text.string containsString:@"Chapter Two"]);
+    assert(back.enabled && !next.enabled && jump.indexOfSelectedItem == 1);
+    assert([theme.titleOfSelectedItem isEqual:@"Sepia"]);
+    [back performClick:nil];
+    assert(!back.enabled && next.enabled && [text.string hasPrefix:@"Introduction"]);
+    assert([position[@"index"] isEqual:@0]);
+    [next performClick:nil];
+    assert([position[@"index"] isEqual:@1]);
+    [jump selectItemAtIndex:0];
+    [jump sendAction:jump.action to:jump.target];
+    [theme selectItemWithTitle:@"Night"];
+    [theme sendAction:theme.action to:theme.target];
+    NSButton *larger = (NSButton *)[reader.window.contentView viewWithTag:2];
+    [larger performClick:nil];
+    [larger performClick:nil];
+    [reader close];
+    assert([position[@"font"] isEqual:@30] && [position[@"theme"] isEqual:@"Night"]);
+    AMReader *reopened = [[AMReader alloc] initWithBook:book];
+    assert([[[reopened valueForKey:@"text"] string] hasPrefix:@"Introduction"]);
+    assert([[[reopened valueForKey:@"theme"] titleOfSelectedItem] isEqual:@"Night"]);
+    [reopened close];
+    puts("PASS EPUB chapter navigation, font cap, theme and position restoration");
+}
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         assert(argc == 4);
-        NSArray *chapters = AMChapters([NSData dataWithContentsOfFile:@(argv[1])]);
+        epub = [NSData dataWithContentsOfFile:@(argv[1])];
+        NSArray *chapters = AMChapters(epub);
         assert(chapters.count == 2);
         NSArray *lines = [chapters[0][@"blocks"] valueForKey:@"text"];
         NSArray *expected = @[@"Introduction",@"Before the paragraph.",@"Hello!",@"After it.",@"One\nTwo"];
@@ -21,5 +66,6 @@ int main(int argc, char **argv) {
             assert(invalid && !AMChapters(invalid));
         }
         puts("PASS native EPUB spine, text, skipped content, entities and expansion limit");
+        checkNavigation();
     }
 }
