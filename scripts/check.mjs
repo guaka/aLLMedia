@@ -135,9 +135,24 @@ try {
   await page.getByText("Example video").waitFor();
   assert.equal(await page.locator(".hit").count(), 1);
   const listing = page.locator('[data-kind="music"] .hit');
-  await listing.getByText("Title only", { exact: true }).waitFor();
-  assert.equal(await listing.locator("button, a").count(), 0);
-  assert.equal(await page.locator("audio,iframe").count(), 0);
+  assert.equal(await page.locator("iframe").count(), 0);
+  await page.route("https://www.youtube-nocookie.com/**", async (route) => {
+    assert.equal(route.request().headers()["x-media-finder"], undefined);
+    await route.fulfill({
+      contentType: "text/html",
+      body: "<p>Mock player</p>",
+    });
+  });
+  await listing
+    .getByRole("button", { name: "Play Example video on YouTube" })
+    .click();
+  await page.frameLocator("iframe").getByText("Mock player").waitFor();
+  assert.equal(
+    await page.locator("iframe").getAttribute("src"),
+    "https://www.youtube-nocookie.com/embed/123456789ab?autoplay=1&playsinline=1",
+  );
+  await page.getByText("Close player").click();
+  assert.equal(await page.locator("iframe").count(), 0);
   assert.equal(await page.locator("input[type=file]").count(), 0);
   assert.equal(
     await page
