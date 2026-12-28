@@ -58,6 +58,7 @@ jobs:
         run: |
           sh scripts/setup.sh
           cp .local/llama.tar.gz .local/mac.tar.gz
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 --max-filesize 100000000 -o .local/yt-dlp_macos https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos
           python3 scripts/bundle-mac.py
       - name: Check the packaged app
         run: |
@@ -67,6 +68,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$app/Contents/MacOS/aLLMedia" -verify_arch arm64 x86_64
           test -x "$app/Contents/Helpers/llama-completion"
+          lipo "$app/Contents/Helpers/yt-dlp" -verify_arch arm64 x86_64
+          "$app/Contents/Helpers/yt-dlp" --ignore-config --version
           cmp .local/model "$app/Contents/Resources/.local/model"
           cp .local/releases/aLLMedia-*-macOS.zip "aLLMedia-macOS-${GITHUB_SHA:0:8}.zip"
       - name: Upload the universal Mac ZIP

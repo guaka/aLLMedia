@@ -37,6 +37,8 @@ def universal(dest):
     dest.chmod(0o755)
 
 
+helper = local/'yt-dlp_macos'
+check(helper,'1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619')
 check(local/'model','ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a')
 check(local/'mac.tar.gz','2a8e235b089ba4153fda75624be15b431543e180b1824c9f8c4ea7cc7567d578')
 with tempfile.TemporaryDirectory(dir=local) as work:
@@ -48,6 +50,9 @@ with tempfile.TemporaryDirectory(dir=local) as work:
         folder.mkdir(parents=True)
     exe = contents/'MacOS'/'aLLMedia'
     universal(exe)
+    shutil.copyfile(helper,helpers/'yt-dlp')
+    (helpers/'yt-dlp').chmod(0o755)
+    shutil.copyfile('scripts/yt-dlp-LICENSE.txt',res/'yt-dlp-LICENSE.txt')
     info = dict(CFBundleName='aLLMedia', CFBundleDisplayName='aLLMedia',
                 CFBundleExecutable='aLLMedia', CFBundlePackageType='APPL',
                 CFBundleIdentifier='local.allmedia.desktop', CFBundleVersion='4',
