@@ -74,12 +74,18 @@ fn check_model() {
         return;
     }
     assert_eq!(state["active"], "fixture");
+    let cold = Mutex::new(Library::load_for_desktop(vec![]).unwrap());
+    assert_eq!(
+        Library::models(&cold, "restoreModel", "")["active"],
+        "fixture"
+    );
     assert!(change("removeModel", "fixture")["error"].is_string());
     assert!(change("useModel", "fixture").get("error").is_none());
     let mut reopened = Library::load(vec![]).unwrap();
     assert_eq!(reopened.model_name(), Some("Fixture"));
     let file = inference::root().join("Blue.wav");
     fs::write(&file, b"RIFF\x24\0\0\0WAVE").unwrap();
+    assert_eq!(reopened.find(&Plan::parse("Blue", None))["fallback"], true);
     reopened.add_audio(&file).unwrap();
     let result = reopened.find(&Plan::parse("Blue", None));
     assert_eq!(result["used"], true);

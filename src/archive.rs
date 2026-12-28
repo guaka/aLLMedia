@@ -130,6 +130,12 @@ pub fn torrent(id: &str) -> Option<(Vec<u8>, String)> {
     )?)
     .ok()?;
     let (expected, rights) = verified_file(id, &data)?;
+    let url = format!("https://archive.org/download/{id}/{id}_archive.torrent");
+    let bytes = download(&url, expected)?;
+    Some((bytes, format!("Internet Archive · {id} · {rights}")))
+}
+
+fn download(url: &str, expected: &str) -> Option<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -148,12 +154,7 @@ pub fn torrent(id: &str) -> Option<(Vec<u8>, String)> {
         }))
         .build()
         .ok()?;
-    let response = client
-        .get(format!(
-            "https://archive.org/download/{id}/{id}_archive.torrent"
-        ))
-        .send()
-        .ok()?;
+    let response = client.get(url).send().ok()?;
     if !response.status().is_success() {
         return None;
     }
@@ -168,15 +169,87 @@ pub fn torrent(id: &str) -> Option<(Vec<u8>, String)> {
     {
         return None;
     }
-    Some((bytes, format!("Internet Archive · {id} · {rights}")))
+    Some(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn archive_selection() {
+        let mut plan = Plan {
+            term: "Blue".into(),
+            ..Plan::default()
+        };
+        for kind in ["music", "movie", "any"] {
+            plan.kind = kind.into();
+            assert_eq!(
+                search(&plan).unwrap()["items"][0]["detail"],
+                "Audio · Public Domain Mark"
+            );
+        }
+        plan.kind = "unknown".into();
+        assert!(search(&plan).is_none());
+        plan.kind = "book".into();
+        plan.term = "...".into();
+        assert!(search(&plan).is_none());
+        assert!(torrent("../invalid").is_none());
+        let mut data = json!({"metadata":{"identifier":"book","title":"Example","mediatype":"texts",
+            "licenseurl":"https://creativecommons.org/licenses/by/4.0/"},
+            "files":[{"name":"book_archive.torrent","format":"Archive BitTorrent","source":"metadata","btih":"abc"}]});
+        assert_eq!(verified_file("book", &data).unwrap().0, "abc");
+        assert_eq!(
+            item(&data["metadata"]).unwrap()["detail"],
+            "Text · CC BY 4.0"
+        );
+        data["metadata"]["mediatype"] = json!("software");
+        assert!(item(&data["metadata"]).is_none());
+        data["metadata"]["title"] = json!(" ");
+        assert!(item(&data["metadata"]).is_none());
+        data["files"][0]["private"] = json!(true);
+        assert!(verified_file("book", &data).is_none());
+    }
+
+    #[test]
+    fn verify_download_before_use() {
+        use std::{io::Write, net::TcpListener};
+        let bytes = crate::torrents::tests::fixture("track.wav");
+        let digest = librqbit::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info_hash
+            .as_string();
+        for (status, expected, accepted) in [
+            ("200 OK", digest.as_str(), true),
+            ("200 OK", "wrong", false),
+            (
+                "302 Found\r\nLocation: http://example.invalid/",
+                digest.as_str(),
+                false,
+            ),
+        ] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/file", server.local_addr().unwrap());
+            let body = bytes.clone();
+            let worker = std::thread::spawn(move || {
+                let (mut client, _) = server.accept().unwrap();
+                let mut buf = [0; 4096];
+                assert!(client.read(&mut buf).unwrap() > 0);
+                write!(
+                    client,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                client.write_all(&body).unwrap();
+            });
+            assert_eq!(download(&url, expected), accepted.then(|| bytes.clone()));
+            worker.join().unwrap();
+        }
+    }
+    #[test]
     #[ignore = "live Internet Archive catalog and metainfo only"]
     fn live_archive_metadata() {
+        crate::catalogs::LIVE_ARCHIVE.set(true);
         let plan = Plan {
             kind: "movie".into(),
             term: "Big Buck Bunny".into(),

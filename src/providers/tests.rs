@@ -39,12 +39,19 @@ pub(super) fn mock(responses: Vec<Value>) -> (Server, thread::JoinHandle<Vec<(St
 
 #[test]
 fn rejected_login_and_invalid_player_choices() {
-    let (server, calls) = mock(vec![json!({"success":false}), json!({"error_code":401})]);
+    let (server, calls) = mock(vec![
+        json!({"success":false}),
+        json!({"error_code":401}),
+        json!({"error":"offline"}),
+    ]);
     let login = json!({"provider":"Music Assistant","username":"fixture","url":server.base});
     assert!(Providers::connect(&login).unwrap()["error"].is_string());
     let assistant = assistant::Assistant(server);
     assert!(assistant.search("Blue").is_none());
+    assert!(assistant.play("library://track/4", Some("room")).is_none());
     calls.join().unwrap();
+    // The listener has closed; a transport failure must not yield matches.
+    assert!(assistant.search("Blue").is_none());
     assert!(assistant.play("bad", None).is_none());
     assert!(assistant.play("library://track/4", Some("")).is_none());
     assert!(Providers::connect(&json!({"provider":"unknown"})).is_none());
@@ -55,6 +62,15 @@ fn rejected_login_and_invalid_player_choices() {
 }
 
 // Called only in the temporary HOME created by the desktop session test.
+pub(crate) fn check_failed_save() {
+    let root = crate::storage::data_root().unwrap();
+    assert!(root.join("providers.json").is_dir());
+    assert!(Providers::configure(&json!({})).is_none());
+    assert!(!root
+        .join(format!(".providers-{}", std::process::id()))
+        .exists());
+}
+
 pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
     let (server, calls) = mock(vec![
         json!({"MediaContainer":{"Hub":[{"Metadata":[

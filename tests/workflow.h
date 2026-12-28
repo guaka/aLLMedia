@@ -21,8 +21,23 @@ static NSArray *fixtureLibrary(void) {
     ];
 }
 
+static NSDictionary *transferProgress;
+static BOOL stoppedTransfer;
 static NSDictionary *fixtureResponse(NSDictionary *data) {
     NSString *action = data[@"action"];
+    if ([action isEqual:@"torrentPrepare"]) {
+        if (data[@"archive"] || [data[@"magnet"] isEqual:@"magnet:bad"]) return nil;
+        return @{@"description":@"Fixture · 1 supported file"};
+    }
+    if ([action isEqual:@"torrentExternal"]) return @{@"magnet":@"magnet:?xt=fixture"};
+    if ([action isEqual:@"torrentRun"]) {
+        assert([data[@"seed"] isEqual:@NO]);
+        return @{@"folder":@"/fixture/download"};
+    }
+    if ([action isEqual:@"torrentStatus"]) {
+        if ([data[@"stop"] boolValue]) stoppedTransfer = YES;
+        return transferProgress;
+    }
     if ([action isEqual:@"model"] || [action isEqual:@"restoreModel"]) return @{@"active":@"off",@"models":@[]};
     if ([action isEqual:@"export"]) {
         assert([data[@"path"] isEqual:@"/fixture/audio.wav"]);
@@ -62,6 +77,8 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         return @{@"items":fixtureLibrary(),@"added":@4};
     if ([action isEqual:@"route"]) {
         NSString *message = data[@"message"];
+        if ([message isEqual:@"Missing plex"])
+            return @{@"plan":@{@"term":@"Missing",@"kind":@"music",@"private":data[@"private"],@"plex_only":@YES}};
         if ([message isEqual:@"Blue plex"])
             return @{@"plan":@{@"term":@"Blue",@"kind":@"music",@"private":data[@"private"],@"plex_only":@YES}};
         if ([message isEqual:@"play the second one"]) return @{@"command":@"select",@"index":@2};
@@ -72,6 +89,7 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         return @{@"plan":@{@"term":message,@"kind":@"any",@"private":data[@"private"]}};
     }
     if ([action isEqual:@"search"]) {
+        if ([data[@"plan"][@"term"] isEqual:@"Missing"]) return @{@"items":@[],@"providers":@[]};
         if ([data[@"plan"][@"plex_only"] boolValue])
             return @{@"items":@[],@"providers":[data[@"plan"][@"private"] boolValue] ? @[] : @[@"Plex"]};
         if ([data[@"plan"][@"private"] boolValue])
@@ -127,6 +145,65 @@ static void awaitResult(BOOL (^ready)(void)) {
     }
 }
 
+static void checkTransfers(void) {
+    FixtureApp *app = [FixtureApp new];
+    [app buildWindowWithChats:nil];
+    [app showTorrents:nil];
+    NSTextField *state = [app valueForKey:@"torrentState"];
+    NSProgressIndicator *bar = [app valueForKey:@"torrentBar"];
+    NSButton *stop = [app valueForKey:@"torrentStop"];
+    NSButton *toggle = [NSButton new];
+    toggle.state = NSControlStateValueOff;
+    [app toggleArchive:toggle];
+    assert(skipArchive);
+    toggle.state = NSControlStateValueOn;
+    [app toggleArchive:toggle];
+    assert(!skipArchive);
+    [app chooseTorrent:nil];
+    assert([lastPanel.prompt isEqual:@"Review Torrent"]);
+    [app archiveTorrent:[app button:@"Preview" action:NULL data:@"unlicensed"]];
+    awaitResult(^BOOL{ return [state.stringValue containsString:@"license"]; });
+    dialog = ^NSModalResponse(NSAlert *alert) {
+        [(NSTextField *)alert.accessoryView setStringValue:@" magnet:bad "];
+        return NSAlertFirstButtonReturn;
+    };
+    [app pasteMagnet:nil];
+    awaitResult(^BOOL{ return [state.stringValue containsString:@"valid v1"]; });
+    __block NSModalResponse choice = NSAlertFirstButtonReturn;
+    dialog = ^NSModalResponse(NSAlert *alert) {
+        assert([alert.informativeText containsString:@"Fixture"]);
+        assert(alert.showsSuppressionButton && alert.suppressionButton.state == NSControlStateValueOff);
+        return choice;
+    };
+    [app add:@[@"/fixture/file.torrent"] kind:@"any"];
+    awaitResult(^BOOL{ return [state.stringValue containsString:@"cancelled"]; });
+    choice = NSAlertThirdButtonReturn;
+    NSTextField *editor = [app valueForKey:@"editor"];
+    editor.stringValue = @"magnet:?xt=fixture";
+    [app send:nil];
+    awaitResult(^BOOL{ return [state.stringValue containsString:@"Opened"]; });
+    assert(!editor.stringValue.length && [openedURL.scheme isEqual:@"magnet"]);
+    choice = NSAlertSecondButtonReturn;
+    [app prepareTorrent:@{@"path":@"/fixture/file.torrent"}];
+    awaitResult(^BOOL{ return [state.stringValue isEqual:@"Download complete."]; });
+    awaitResult(^BOOL{ return [[app valueForKey:@"library"] count] == 4; });
+    assert(!stop.enabled && bar.doubleValue == 1 && ![app valueForKey:@"torrentTimer"]);
+    [app revealTorrent:nil];
+    assert([openedURL.path isEqual:@"/fixture/download"]);
+    transferProgress = @{@"stage":@"Downloading",@"received":@2,@"total":@8};
+    [app refreshTorrent:nil];
+    assert(bar.doubleValue == 0.25);
+    transferProgress = @{@"stage":@"Seeding",@"folder":@"/fixture/download"};
+    [app refreshTorrent:nil];
+    assert([stop.title isEqual:@"Stop Seeding"] && bar.doubleValue == 1);
+    [app stopTorrent:nil];
+    assert(stoppedTransfer);
+    dialog = nil;
+    [[app valueForKey:@"settings"] close];
+    [[app valueForKey:@"window"] close];
+    puts("PASS torrent review, cancellation, external open, import and seeding controls");
+}
+
 static void checkConnections(void) {
     AMConnection *plex = [[AMConnection alloc] initWithName:@"Plex"];
     NSTextField *status = [plex valueForKey:@"status"];
@@ -170,6 +247,7 @@ static void checkConnections(void) {
 }
 
 static void checkSearchPrivacy(void) {
+    assert(!savedLocalOnly(@{@"tabs":@[@{@"localOnly":@NO}]}));
     // Never exercise persistence against a real chat file.
     NSString *home = NSProcessInfo.processInfo.environment[@"CFFIXED_USER_HOME"];
     supportFolder = [NSURL fileURLWithPath:home isDirectory:YES];
@@ -211,10 +289,18 @@ static void checkSearchPrivacy(void) {
     [[restored valueForKey:@"settingsTabs"] selectTabViewItemWithIdentifier:@"Search"];
     [option performClick:nil];
     [[restored valueForKey:@"settings"] close];
+    editor.stringValue = @"Missing plex";
+    [editor sendAction:editor.action to:editor.target];
+    awaitResult(^BOOL{ return [tab.turns.lastObject[@"answer"] containsString:@"Connect your server"]; });
     editor.stringValue = @"Blue plex";
     [editor sendAction:editor.action to:editor.target];
     awaitResult(^BOOL{ return tab.remote.count == 2; });
     assert(![tab.plan[@"private"] boolValue]);
+    NSURL *base = supportFolder;
+    supportFolder = chatFile();
+    [restored saveChats];
+    assert([[[restored valueForKey:@"status"] stringValue] containsString:@"Could not save"]);
+    supportFolder = base;
     [[restored valueForKey:@"window"] close];
     puts("PASS Settings → Search, Local only across tabs and disk restore, blocked and enabled Plex searches");
 }

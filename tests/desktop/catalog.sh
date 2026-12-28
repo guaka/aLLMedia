@@ -3,6 +3,12 @@
 set -eu
 for url do :; done
 case "$url" in
+  https://archive.org/advancedsearch.php*)
+    printf '%s' '{"response":{"docs":[{"identifier":"sample","title":"Blue","mediatype":"audio","licenseurl":"https://creativecommons.org/publicdomain/mark/1.0/"}]}}'
+    ;;
+  https://archive.org/metadata/withdrawn)
+    printf '%s' '{"metadata":{"identifier":"withdrawn"},"is_dark":true}'
+    ;;
   https://v3.sg.media-imdb.com/suggestion/b/blue.json)
     printf '%s' '{"d":[{"qid":"movie"},{"qid":"movie","id":"tt1234567","l":"Blue","y":2001}]}'
     ;;

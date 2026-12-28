@@ -31,11 +31,18 @@ def rust(directory):
     tests = [item for item in artifacts
              if item['reason'] == 'compiler-artifact' and item['profile']['test'] and item['executable']]
     binaries = [item['executable'] for item in tests]
+    if args.live_archive or args.real_model:
+        desktop = next(item['executable'] for item in tests if 'bin' in item['target']['kind'])
+    if args.live_archive:
+        subprocess.run([desktop, '--ignored', '--exact', 'archive::tests::live_archive_metadata'],
+                       env=env, check=True)
     if args.real_model:
         library = next(item['executable'] for item in tests if 'lib' in item['target']['kind'])
         env.pop('MEDIA_FINDER_KEYWORDS_ONLY')
         with tempfile.TemporaryDirectory() as home:
             subprocess.run([library, '--ignored', '--exact', 'inference::tests::real_model'],
+                           env=dict(env, HOME=home), check=True)
+            subprocess.run([desktop, '--ignored', '--exact', 'session::desktop_model_reply'],
                            env=dict(env, HOME=home), check=True)
     lib = Path(subprocess.check_output(['rustc', '--print', 'target-libdir'], text=True).strip())
     return measure(directory, lib.parent / 'bin', binaries)
@@ -50,6 +57,8 @@ def native(directory):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--live-archive', action='store_true',
+                    help='also check public Archive search and torrent metadata over HTTPS')
 parser.add_argument('--real-model', action='store_true',
                     help='also test the verified model and runtime installed by scripts/setup.sh')
 args = parser.parse_args()

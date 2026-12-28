@@ -149,6 +149,8 @@ fn publish(dir: &Path, selection: &Selection) -> Option<PathBuf> {
 
 #[derive(Default)]
 pub struct Transfers {
+    #[cfg(test)]
+    local_peers: Vec<std::net::SocketAddr>,
     pending: Mutex<Option<Source>>,
     progress: Mutex<Value>,
     cancel: AtomicBool,
@@ -259,11 +261,26 @@ impl Transfers {
                 peer_limit: Some(40),
                 ..Default::default()
             };
+            // Test transfers use explicit loopback peers only.
+            #[cfg(test)]
+            let opts = SessionOptions {
+                dht: None,
+                disable_trackers: true,
+                listen: seed.then(|| librqbit::ListenerOptions {
+                    listen_addr: "127.0.0.1:0".parse().unwrap(),
+                    ..Default::default()
+                }),
+                ..opts
+            };
+            #[cfg(test)]
+            let peers = self.local_peers.clone();
+            #[cfg(not(test))]
+            let peers = vec![];
             let session = Session::new_with_opts(staging.path().to_owned(), opts)
                 .await
                 .ok()?;
             let result = tokio::select! {
-                value=self.receive(&session,staging.path(),source,vec![])=>value,
+                value=self.receive(&session,staging.path(),source,peers)=>value,
                 _=self.stopped()=>Some(json!({"cancelled":true})),
             };
             if seed && result.as_ref().is_some_and(|v| v["folder"].is_string()) {
@@ -346,11 +363,11 @@ impl Transfers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // A single three-byte file, with the standard SHA-1 digest of "abc".
-    fn fixture(name: &str) -> Vec<u8> {
+    pub(crate) fn fixture(name: &str) -> Vec<u8> {
         let mut bytes = format!(
             "d4:infod6:lengthi3e4:name{}:{}12:piece lengthi16384e6:pieces20:",
             name.len(),
@@ -366,6 +383,18 @@ mod tests {
     #[test]
     fn check_inputs_without_starting_a_swarm() {
         let app = Transfers::default();
+        assert!(app.prepare(&json!({"archive":"withdrawn"})).is_none());
+        assert!(app.prepare(&json!({"path":"relative.torrent"})).is_none());
+        assert!(magnet("not a magnet").is_none());
+        assert!(magnet("magnet:?dn=test").is_none());
+        assert!(inspect(&vec![0; MAX_META as usize + 1]).is_none());
+        let folder = tempfile::Builder::new()
+            .suffix(".torrent")
+            .tempdir()
+            .unwrap();
+        assert!(app.prepare(&json!({"path":folder.path()})).is_none());
+        fs::create_dir(folder.path().join("example.pdf")).unwrap();
+        assert!(publish(folder.path(), &inspect(&fixture("example.pdf")).unwrap()).is_none());
         let hash = "1234567890123456789012345678901234567890";
         assert!(magnet("https://example.org").is_none());
         assert!(magnet("magnet:?xt=urn:btih:bad").is_none());
@@ -391,7 +420,37 @@ mod tests {
         assert!(app.cancel.load(Ordering::Acquire));
     }
 
-    async fn loopback(magnet: bool) {
+    pub(crate) fn isolated_transfers() {
+        let app = Transfers::default();
+        let file = root().unwrap().join("unsupported.torrent");
+        let request = json!({"path":file});
+        let bytes = fixture("tool.exe");
+        fs::write(&file, &bytes).unwrap();
+        app.prepare(&request).unwrap();
+        let opened = app.external().unwrap();
+        assert_eq!(fs::read(opened["path"].as_str().unwrap()).unwrap(), bytes);
+        app.prepare(&request).unwrap();
+        assert!(app.run(false).unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("No supported"));
+        fs::write(&file, fixture("track.wav")).unwrap();
+        app.prepare(&request).unwrap();
+        app.status(true);
+        assert_eq!(app.run(false).unwrap()["cancelled"], true);
+        app.prepare(&request).unwrap();
+        app.busy.store(true, Ordering::Release);
+        assert!(app.prepare(&request).is_none());
+        assert!(app.run(false).is_none());
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(loopback(false, true));
+    }
+
+    async fn loopback(magnet: bool, seed: bool) {
         let root = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir_in(root.path()).unwrap();
         let dest = tempfile::tempdir_in(root.path()).unwrap();
@@ -431,6 +490,30 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        if seed {
+            let app = std::sync::Arc::new(Transfers {
+                local_peers: vec![sender.listen_addr().unwrap()],
+                ..Default::default()
+            });
+            let path = source.path().join("example.torrent");
+            fs::write(&path, bytes).unwrap();
+            app.prepare(&json!({"path":path})).unwrap();
+            let worker = app.clone();
+            let task = tokio::task::spawn_blocking(move || worker.run(true));
+            let ready = timeout(Duration::from_secs(15), async {
+                while app.status(false).unwrap()["stage"] != "Seeding" {
+                    sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await;
+            app.status(true);
+            let result = task.await.unwrap().unwrap();
+            ready.unwrap();
+            let folder = Path::new(result["folder"].as_str().unwrap());
+            assert_eq!(fs::read(folder.join("example.pdf")).unwrap(), b"abc");
+            sender.stop().await;
+            return;
+        }
         let receiver = Session::new_with_opts(
             dest.path().into(),
             SessionOptions {
@@ -469,11 +552,11 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn transfer_between_loopback_peers() {
-        loopback(false).await;
+        loopback(false, false).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn magnet_between_loopback_peers() {
-        loopback(true).await;
+        loopback(true, false).await;
     }
 }

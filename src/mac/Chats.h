@@ -74,9 +74,21 @@ static NSDictionary *chatSnapshot(NSArray<AMSearchTab *> *tabs, AMSearchTab *act
     return @{@"tabs":chats, @"selected":@([tabs indexOfObjectIdenticalTo:active]), @"localOnly":@(localOnly)};
 }
 
+#ifdef ALLMEDIA_E2E
+// Foundation can ignore HOME on macOS. The driver requires this symbol at link time.
+NSURL *testApplicationSupport(void) {
+    NSString *home = NSProcessInfo.processInfo.environment[@"ALLMEDIA_E2E_HOME"];
+    return [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"Library/Application Support"]];
+}
+#endif
+
 static NSURL *chatFile(void) {
+#ifdef ALLMEDIA_E2E
+    NSURL *base = testApplicationSupport();
+#else
     NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                       inDomains:NSUserDomainMask].firstObject;
+#endif
     return [base URLByAppendingPathComponent:@"aLLMedia/chats-v1.json"];
 }
 

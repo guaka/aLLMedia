@@ -274,6 +274,7 @@ int main(void) {
         checkChatRecovery();
         checkWorkflow();
         checkSearchPrivacy();
+        checkTransfers();
         checkConnections();
         checkDialogs();
         checkLifecycle();

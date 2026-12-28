@@ -47,6 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sh scripts/ci.sh
+      - run: python3 tests/test_ci_comment.py
 
   mac:
     name: macOS Apple Silicon and Intel
@@ -59,7 +60,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sh scripts/ci.sh
+      - name: Rust and native tests
+        run: sh scripts/ci.sh --skip-e2e
+      - name: macOS end-to-end
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-e2e.py
       - name: Build both native app architectures
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin

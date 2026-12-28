@@ -326,7 +326,17 @@ static NSView *spacer(void) {
     [self localOnlyButton].state = savedLocalOnly(state) ? NSControlStateValueOn : NSControlStateValueOff;
     _status = label(@"",12,NSFontWeightRegular);
     _status.textColor = NSColor.secondaryLabelColor;
-    NSStackView *footer = stack(@[_status,spacer(),_model,[self settingsButton]],NO,10);
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    formatter.dateFormat = @"'Built' yyyy-MM-dd HH:mm 'UTC'";
+    NSDate *built = [NSDate dateWithTimeIntervalSince1970:AM_BUILD_EPOCH];
+    NSTextField *build = label([formatter stringFromDate:built],11,NSFontWeightRegular);
+    build.identifier = @"BuildDate";
+    build.textColor = NSColor.secondaryLabelColor;
+    [build setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSStackView *footer = stack(@[_status,spacer(),build,_model,[self settingsButton]],NO,10);
 
     _playerView = [AVPlayerView new];
     _playerView.showsFullScreenToggleButton = YES;
@@ -756,7 +766,7 @@ static NSView *spacer(void) {
     }
     AMSearchTab *tab = _tab;
     NSDictionary *route = AMCall(@{@"action":@"route",@"message":message,@"plan":tab.plan ?: NSNull.null,
-                                    @"private":@(_private.state == NSControlStateValueOn)});
+                                    @"private":_private.state == NSControlStateValueOn ? @YES : @NO});
     if (!route) { _status.stringValue = @"Try a shorter, single-line request."; return; }
     _editor.stringValue = _status.stringValue = @"";
     [self focus:nil];
