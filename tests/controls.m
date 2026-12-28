@@ -2,6 +2,7 @@
 #import <PDFKit/PDFKit.h>
 #include <assert.h>
 #include "chat-results.h"
+#include "workflow.h"
 
 // Keep the control tests offline and independent of user storage.
 static NSDictionary *position;
@@ -11,6 +12,12 @@ char *am_call(const char *input) {
     NSDictionary *data = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
     if ([data[@"action"] isEqual:@"providerSettings"]) {
         return strdup([data[@"provider"] isEqual:@"Plex"] ? "{\"url\":\"https://plex.example.org\"}" : "{\"url\":\"\"}");
+    }
+    if (![data[@"action"] isEqual:@"position"]) {
+        NSDictionary *response = fixtureResponse(data);
+        if (!response) return NULL;
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
+        return strndup(bytes.bytes,bytes.length);
     }
     assert([data[@"action"] isEqual:@"position"] && [data[@"key"] isEqual:@"fixture"]);
     if (data[@"position"]) position = data[@"position"];
@@ -32,6 +39,18 @@ static NSView *findView(NSView *view, Class type) {
     }
     return nil;
 }
+
+// Simulate Bonjour delegate callbacks without starting discovery or DNS.
+@interface FixtureService : NSNetService
+@property(nonatomic) NSUInteger resolutions;
+@end
+@implementation FixtureService
+- (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSString *)mode {}
+- (void)resolveWithTimeout:(NSTimeInterval)timeout { self.resolutions++; }
+- (NSString *)hostName { return @"Kitchen.local."; }
+- (NSArray *)addresses { return @[]; }
+- (NSData *)TXTRecordData { return nil; }
+@end
 
 static void checkDiscovery(void) {
     struct sockaddr_in ip = {.sin_family=AF_INET};
@@ -55,6 +74,26 @@ static void checkDiscovery(void) {
     [picker selectServer:menu];
     assert([field.stringValue isEqual:@"http://home.local:8095"]);
     [picker stop];
+    picker = [[AMAssistantDiscovery alloc] initWithField:field y:0];
+    menu = [picker valueForKey:@"picker"];
+    NSNetServiceBrowser *browser = [NSNetServiceBrowser new];
+    [picker setValue:browser forKey:@"browser"];
+    FixtureService *service = [[FixtureService alloc] initWithDomain:@"local." type:@"_mass._tcp."
+                                                               name:@"Kitchen" port:8095];
+    [picker netServiceBrowser:browser didFindService:service moreComing:YES];
+    [picker netServiceBrowser:browser didFindService:service moreComing:NO];
+    assert(service.resolutions == 1 && service.delegate == picker);
+    [picker netServiceDidResolveAddress:service];
+    assert(menu.enabled && [[menu itemTitleAtIndex:1] isEqual:@"http://kitchen.local:8095"]);
+    [picker netServiceBrowser:browser didRemoveService:service moreComing:NO];
+    [picker netServiceDidResolveAddress:service];
+    assert(!service.delegate && !menu.enabled && menu.numberOfItems == 1);
+    [picker netServiceBrowser:browser didNotSearch:@{}];
+    assert([menu.titleOfSelectedItem containsString:@"Local Network"]);
+    [picker netServiceBrowser:browser didFindService:service moreComing:NO];
+    assert(service.resolutions == 1);
+    [picker finish:nil];
+    assert([menu.titleOfSelectedItem containsString:@"None found"]);
     puts("PASS Music Assistant discovery, address validation and explicit selection");
 }
 
@@ -202,6 +241,8 @@ int main(void) {
         checkSavedResults();
         checkRestoredSearch();
         checkChatRecovery();
+        checkWorkflow();
+        checkConnections();
         AMApp *app = [AMApp new];
         [app menus];
         NSMenu *library = [NSApp.mainMenu itemAtIndex:1].submenu;

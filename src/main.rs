@@ -8,6 +8,9 @@ mod saved;
 use media_finder::storage;
 #[cfg(unix)]
 mod desktop;
+#[cfg(all(test, unix))]
+#[path = "../tests/desktop/session.rs"]
+mod session;
 #[cfg(target_os = "macos")]
 mod mac;
 
