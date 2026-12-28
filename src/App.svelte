@@ -649,9 +649,8 @@
     <span class="mark" aria-hidden="true">◩</span><span>
       a<span class="accent">LLM</span>edia
     </span>
-  </strong><small>
-    {picked.length ? picked.length + " added" : "Media assistant"}
-  </small>
+  </strong>
+  {#if picked.length}<small>{picked.length} added</small>{/if}
   <button class="more" onclick={reset}>New chat</button>
 </header>
 {#snippet mediaResult(local)}
