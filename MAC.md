@@ -1,23 +1,11 @@
-# Try Media Finder on a Mac
+# aLLMedia for Mac
 
-Unzip the download. Open **Preview.html** in a browser to try keyword search with eight sample records. Search for Dune, then select Movies. This preview needs no installation or network and cannot access your library.
+Unzip aLLMedia-0.1.2-macOS.zip and open aLLMedia.app. The universal build includes the interface and model. Local inference needs Apple Silicon and a working sandbox. Intel Macs use keywords. This ad-hoc signed build has not been notarized or tested on macOS hardware.
 
-## Run the Rust app
+Try “Find the movie Dune” followed by “the book instead”. Expand earlier results to revisit them. New chat clears the conversation. The local model runs automatically when available.
 
-The source bundle includes the compiled web interface. For the backend you need Xcode Command Line Tools (run `xcode-select --install` if missing) and Rust 1.85+ with Cargo from [rustup](https://rustup.rs/). No Node installation is needed for the bundle. This is a developer build, untested on macOS.
+Search online is enabled for samples. Turn it off before submitting private requests. Results can come from Wikipedia, TVmaze, Open Library and Piped. YouTube titles stay inside the app. Where to watch searches JustWatch US. Read and Download EPUB use Project Gutenberg for public editions identified in the catalog.
 
-From Terminal in the extracted folder, run
+Choose a music, series or movie folder in the Library menu to play local media. Each selection replaces the current library and starts with online search off. Folder playback requires a supported codec. The app does not change your files.
 
-```sh
-sh "Start Media Finder.command"
-```
-
-The first build downloads Rust dependencies. On Apple Silicon the launcher also fetches and verifies about 415 MB of runtime and model data, then tests four sample queries in a restricted subprocess. No inference runs outside the sandbox. If the sandbox, model or self-test fails, or on Intel, the app uses keyword search. Open the full private link printed by the launcher in your browser. Try “Find the movie Dune” and check the results say Qwen. Press Ctrl+C in Terminal to stop.
-
-To search your own filenames, supply only the folders you want indexed. For example, if both exist, run
-
-```sh
-sh "Start Media Finder.command" movie="$HOME/Movies" music="$HOME/Music"
-```
-
-The same syntax works for book and series. The app reads directory entries at startup, skips hidden names and symlinks, and never opens or changes media. The index disappears on exit. Keep the folder private. Leave macOS security controls enabled.
+The separate HTML version has the online catalogs and sample records. Choose media adds local audio and video in your browser. No model is included in the HTML version.

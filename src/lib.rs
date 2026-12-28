@@ -3,13 +3,15 @@ use inference::{words, Kind, Search};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{fs, path::Path};
 
 const EXAMPLES: &str = include_str!("examples.txt");
 
 fn catalog() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT)")
+    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT);CREATE TABLE playable(id INTEGER PRIMARY KEY,path TEXT,dev INTEGER,ino INTEGER,cap TEXT UNIQUE)")
         .unwrap();
     db
 }
@@ -65,11 +67,46 @@ fn scan(
                 .unwrap()
                 .to_string_lossy()
                 .replace(['_', '.'], " ");
+            let title = if kind == "music" {
+                let folder = dir.file_name().unwrap_or_default().to_string_lossy();
+                let artist = if depth < 23 {
+                    dir.parent()
+                        .and_then(Path::file_name)
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string()
+                } else {
+                    String::new()
+                };
+                format!("{artist} {folder} · {title}").trim().to_string()
+            } else {
+                title
+            };
             db.execute(
                 "INSERT INTO media VALUES (?,?,?)",
                 params![kind, title, ext.to_uppercase()],
             )
             .unwrap();
+            #[cfg(unix)]
+            if matches!(kind, "music" | "movie" | "series") {
+                let meta = entry.metadata()?;
+                let mut key = [0u8; 24];
+                getrandom::getrandom(&mut key).map_err(std::io::Error::other)?;
+                let cap: String = key.iter().map(|b| format!("{b:02x}")).collect();
+                if let Some(file) = path.to_str() {
+                    db.execute(
+                        "INSERT INTO playable VALUES(?,?,?,?,?)",
+                        params![
+                            db.last_insert_rowid(),
+                            file,
+                            meta.dev() as i64,
+                            meta.ino() as i64,
+                            cap
+                        ],
+                    )
+                    .unwrap();
+                }
+            }
         }
     }
     Ok(())
@@ -85,33 +122,67 @@ struct Query {
 fn results(db: &Connection, kind: Kind, title: &str) -> Vec<Value> {
     let k = serde_json::to_value(kind).unwrap();
     let tokens = words(title);
-    let mut stmt=db.prepare("SELECT kind,title,detail FROM media WHERE ?1='any' OR kind=?1 ORDER BY title COLLATE NOCASE").unwrap();
+    let mut stmt=db.prepare("SELECT kind,title,detail,playable.cap FROM media LEFT JOIN playable ON media.rowid=playable.id WHERE ?1='any' OR kind=?1 ORDER BY title COLLATE NOCASE").unwrap();
     let rows = stmt
         .query_map([k.as_str().unwrap()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
             ))
         })
         .unwrap();
     rows.flatten()
-        .filter(|(_, t, d)| {
+        .filter(|(_, t, d,_)| {
             let text = format!("{t} {d}").to_lowercase();
             tokens.iter().all(|w| text.contains(w))
         })
         .take(100)
-        .map(|(kind, title, detail)| json!({"kind":kind,"title":title,"detail":detail}))
+        .map(|(kind, title, detail,id)| json!({"kind":kind,"title":title,"detail":detail,"media":id}))
         .collect()
 }
+fn local_prompt(q: &str, filter: Kind) -> Search {
+    let mut parts: Vec<_> = q.split_whitespace().collect();
+    let first = |p: &[&str]| p.first().unwrap_or(&"").to_ascii_lowercase();
+    let command = first(&parts);
+    if matches!(
+        command.as_str(),
+        "find" | "show" | "play" | "get" | "search" | "watch" | "read" | "listen"
+    ) {
+        parts.remove(0);
+        while matches!(first(&parts).as_str(), "me" | "for" | "to" | "some") {
+            parts.remove(0);
+        }
+    }
+    let skip = usize::from(matches!(first(&parts).as_str(), "a" | "an" | "the"));
+    let kind = match first(parts.get(skip..).unwrap_or_default()).as_str() {
+        "movie" | "film" => Kind::Movie,
+        "book" | "novel" => Kind::Book,
+        "album" | "song" | "music" | "track" => Kind::Music,
+        "series" | "show" => Kind::Series,
+        _ => Kind::Any,
+    };
+    if kind != Kind::Any && parts.len() > skip + 1 {
+        parts.drain(..=skip);
+    }
+    if parts.is_empty() {
+        return Search {
+            kind: filter,
+            title: q.into(),
+        };
+    }
+    Search {
+        kind: if filter == Kind::Any { kind } else { filter },
+        title: parts.join(" "),
+    }
+}
+
 fn search(db: &Connection, input: Query, ready: bool) -> Value {
     let q = input.q.trim();
-    let suggested = if ready && input.ai && !q.is_empty() {
-        inference::infer(q)
-    } else {
-        None
-    };
-    let used = suggested.is_some();
+    let attempted = ready && input.ai && !q.is_empty();
+    let suggested = if attempted { inference::infer(q) } else { None };
+    let mut used = suggested.is_some();
     let mut plan = suggested.unwrap_or_else(|| Search {
         kind: input.kind,
         title: q.into(),
@@ -119,8 +190,17 @@ fn search(db: &Connection, input: Query, ready: bool) -> Value {
     if input.kind != Kind::Any {
         plan.kind = input.kind
     }
-    let items = results(db, plan.kind, &plan.title);
-    json!({"items":items,"plan":plan,"used":used})
+    let mut items = results(db, plan.kind, &plan.title);
+    if items.is_empty() && !q.is_empty() {
+        let fallback = local_prompt(q, input.kind);
+        let matches = results(db, fallback.kind, &fallback.title);
+        if !matches.is_empty() || !used {
+            plan = fallback;
+            items = matches;
+            used = false;
+        }
+    }
+    json!({"items":items,"plan":plan,"used":used,"fallback":attempted&&!used})
 }
 
 /// A local session owns its in-memory catalog and exposes only status and search.
@@ -158,8 +238,59 @@ impl Library {
 
         Ok(Self { db, ready, demo })
     }
+    #[cfg(not(unix))]
+    pub fn media(&self, _: &str) -> Option<(&'static str, fs::File, u64)> {
+        None
+    }
+    #[cfg(unix)]
+    pub fn media(&self, body: &str) -> Option<(&'static str, fs::File, u64)> {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        if body.len() != 48 {
+            return None;
+        }
+        let (path, dev, ino): (String, i64, i64) = self
+            .db
+            .query_row(
+                "SELECT path,dev,ino FROM playable WHERE cap=?",
+                [body],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .ok()?;
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        let md = file.metadata().ok()?;
+        if !md.is_file() || md.dev() as i64 != dev || md.ino() as i64 != ino {
+            return None;
+        }
+        let mut data = [0u8; 12];
+        file.read_exact(&mut data).ok()?;
+        let mime = if data.starts_with(b"ID3") || matches!(data.as_slice(), [255, 224..=255, ..]) {
+            "audio/mpeg"
+        } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") {
+            "audio/wav"
+        } else if data.starts_with(b"fLaC") {
+            "audio/flac"
+        } else if data.starts_with(b"OggS") {
+            "audio/ogg"
+        } else if data.get(4..8) == Some(b"ftyp") {
+            if data.get(8..11) == Some(b"M4A") {
+                "audio/mp4"
+            } else {
+                "video/mp4"
+            }
+        } else if data.starts_with(&[26, 69, 223, 163]) {
+            "video/webm"
+        } else {
+            return None;
+        };
+        Some((mime, file, md.len()))
+    }
     pub fn status(&self) -> Value {
-        json!({"model":self.ready,"demo":self.demo})
+        json!({"model":self.ready,"demo":self.demo,"native":cfg!(all(target_os="macos",feature="mac-app"))})
     }
     pub fn query(&self, body: &str) -> Option<Value> {
         if body.len() > 1024 {
@@ -175,6 +306,36 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prompts_without_model() {
+        let db = catalog();
+        for line in EXAMPLES.lines() {
+            db.execute(
+                "INSERT INTO media VALUES (?,?,?)",
+                rusqlite::params_from_iter(line.split('|')),
+            )
+            .unwrap();
+        }
+        for (q, k) in [
+            ("Find the movie Dune", "movie"),
+            ("Show me the book Dune", "book"),
+            ("Play the album Blue", "music"),
+            ("Find the series Dark", "series"),
+        ] {
+            let result = search(
+                &db,
+                Query {
+                    q: q.into(),
+                    kind: Kind::Any,
+                    ai: true,
+                },
+                false,
+            );
+            let rows = result["items"].as_array().unwrap();
+            assert!(!rows.is_empty());
+            assert!(rows.iter().all(|row| row["kind"] == k));
+        }
+    }
     #[test]
     fn library_without_http() {
         let lib = Library::load(vec![]).unwrap();

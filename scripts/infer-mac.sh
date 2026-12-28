@@ -4,7 +4,7 @@ set -eu
 ulimit -c 0
 ulimit -t 35
 root=$(pwd -P)
-runtime="$root/.local/llama"
+runtime="${MF_RUNTIME:?}"
 exec /usr/bin/sandbox-exec \
   -D "RUNTIME=$runtime" -D "BIN=$runtime/llama-completion" \
   -D "MODEL=$root/.local/model" -D "GRAMMAR=$root/scripts/search.gbnf" \

@@ -44,23 +44,101 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err));
-  page.on("request", (req) => assert.equal(new URL(req.url()).origin, url));
+  const remote = [];
+  await page.route(/^https:/, async (route) => {
+    const url = new URL(route.request().url());
+    remote.push(url);
+    assert.equal(route.request().headers()["x-media-finder"], undefined);
+    const item = {
+      type: "stream",
+      title: "Example video",
+      url: "/watch?v=123456789ab",
+      uploaderName: "Example",
+    };
+    const responses = {
+      "pipedapi.ducks.party": {
+        items: [
+          item,
+          item,
+          { ...item, url: "https://bad.example" },
+          { type: "ad", title: "Ad" },
+        ],
+      },
+      "openlibrary.org": {
+        docs: [
+          {
+            key: "/works/OL111W",
+            title: "Dune",
+            ebook_access: "borrowable",
+            id_project_gutenberg: ["1"],
+          },
+          {
+            key: "/works/OL112W",
+            title: "Sample public work",
+            ebook_access: "public",
+            id_project_gutenberg: ["84"],
+          },
+        ],
+      },
+      "en.wikipedia.org": {
+        pages: [
+          { id: 12, title: "Dune (1984 film)", description: "1984 film" },
+        ],
+      },
+      "api.tvmaze.com": [{ show: { id: 123, name: "Dark" } }],
+    };
+    assert.ok(responses[url.hostname]);
+    await route.fulfill({
+      json: responses[url.hostname],
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await page.addInitScript(
+    () => (window.open = (url) => (window.openedURL = url)),
+  );
+  page.setDefaultTimeout(10000);
   await page.goto(link);
-  await page.waitForSelector("article");
-  assert.equal(await page.locator("article").count(), 8);
-  await page.getByLabel("Search library").fill("Find the movie Dune");
-  await page.locator("button.submit").click();
+  await page.getByText("Local model · Qwen3 0.6B").waitFor();
+  assert.equal(await page.getByRole("checkbox").count(), 1);
+  const input = page.getByLabel("Search library");
+  const send = async (q) => {
+    await input.fill(q);
+    await input.press("Enter");
+  };
+  await input.fill("Play Aphex Twin");
+  assert.deepEqual(remote, []);
+  await input.press("Enter");
+  await page.getByText("Example video").waitFor();
+  assert.equal(await page.locator(".hit").count(), 1);
+  assert.equal(await page.locator(".catalog button").count(), 0);
+  assert.equal(remote[0].searchParams.get("q"), "Aphex Twin");
+  await send("Find the movie Dune");
+  await page.getByText("Where to watch").click();
+  assert.equal(
+    await page.evaluate(() => window.openedURL),
+    "https://www.justwatch.com/us/search?q=Dune",
+  );
+  await send("the book instead");
+  await page.getByText("Download EPUB").click();
+  assert.equal(remote.at(-1).searchParams.get("q"), "Dune");
+  assert.equal(
+    await page.evaluate(() => window.openedURL),
+    "https://www.gutenberg.org/ebooks/84.epub3.images",
+  );
+  assert.equal(await page.locator(".turn").count(), 3);
+  await send("Series Dark");
+  await page.locator('[data-kind="series"] .hit').waitFor();
+  await page.getByLabel("Search online").uncheck();
+  await send("Dune");
   await page
-    .getByText("1 match · Qwen · Movies · “Dune”")
-    .waitFor({ timeout: 10000 });
-  assert.equal(await page.locator("article").count(), 1);
-  assert.match(await page.locator("article").innerText(), /1984/);
+    .locator(".turn")
+    .last()
+    .locator(".summary")
+    .waitFor({ timeout: 20000 });
+  assert.equal(remote.length, 4);
+  await page.getByText("New chat").click();
+  assert.equal(await page.locator(".turn").count(), 0);
   await page.setViewportSize({ width: 375, height: 720 });
-  await page.getByText("Clear search").click();
-  await page.getByLabel("Use Qwen3 0.6B").uncheck();
-  await page.getByLabel("Search library").fill("Dune");
-  await page.locator("button.submit").click();
-  await page.getByText("2 matches · Keyword", { exact: false }).waitFor();
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -68,7 +146,9 @@ try {
     true,
   );
   assert.deepEqual(errors, []);
-  console.log("PASS browser, model, fallback, mobile layout, denied requests");
+  console.log(
+    "PASS chat, catalog links, local-only, no YouTube launch, no ads, responsive layout",
+  );
 } finally {
   server.kill();
   await browser?.close();

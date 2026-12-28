@@ -58,6 +58,24 @@ const RUNNER: &str = include_str!("../scripts/infer.sh");
 )))]
 const RUNNER: &str = "";
 
+fn root() -> std::path::PathBuf {
+    #[cfg(all(target_os = "macos", feature = "mac-app"))]
+    return std::env::current_exe()
+        .expect("application location")
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("Resources");
+    #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+fn runtime() -> std::path::PathBuf {
+    #[cfg(all(target_os = "macos", feature = "mac-app"))]
+    return root().parent().unwrap().join("Helpers");
+    #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
+    root().join(".local/llama")
+}
 pub fn ready() -> bool {
     if std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
         return false;
@@ -70,15 +88,11 @@ pub fn ready() -> bool {
         return false;
     }
 
-    let Ok(mut f) = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/.local/model")) else {
+    let Ok(mut f) = File::open(root().join(".local/model")) else {
         return false;
     };
     let mut hash = Sha256::new();
-    std::path::Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/.local/llama/llama-completion"
-    ))
-    .is_file()
+    runtime().join("llama-completion").is_file()
         && io::copy(&mut f, &mut hash).ok() == Some(396705472)
         && format!("{:x}", hash.finalize())
             == "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
@@ -102,8 +116,9 @@ Find the series Dark => {{"kind":"series","title":"Dark"}}<|im_end|>
     );
     let mut child = Command::new("/bin/sh")
         .args(["-c", RUNNER])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(root())
         .env_clear()
+        .env("MF_RUNTIME", runtime())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

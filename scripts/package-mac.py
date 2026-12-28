@@ -11,12 +11,12 @@ preview = dist.joinpath('index.html').read_text().replace(
           '<style>' + dist.joinpath('app.css').read_text() + '</style>')
 assert 'src="/app.js"' not in preview and 'href="/app.css"' not in preview
 preview = preview.replace('<head>', """<head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">""")
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; frame-src 'none'; connect-src https://pipedapi.ducks.party https://openlibrary.org https://api.tvmaze.com https://en.wikipedia.org; script-src 'unsafe-inline'; style-src 'unsafe-inline'">""")
 dist.joinpath('Preview.html').write_text(preview)
 tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
-with ZipFile(dist / 'Media-Finder-Mac.zip', 'w', ZIP_DEFLATED) as bundle:
+with ZipFile(dist / 'aLLMedia-Mac.zip', 'w', ZIP_DEFLATED) as bundle:
     for name in filter(None, tracked):
-        bundle.write(name, 'Media-Finder/' + name)
+        bundle.write(name, 'aLLMedia/' + name)
     for name in ('app.js', 'app.css', 'index.html'):
-        bundle.write(dist / name, 'Media-Finder/dist/' + name)
-    bundle.write(dist / 'Preview.html', 'Media-Finder/Preview.html')
+        bundle.write(dist / name, 'aLLMedia/dist/' + name)
+    bundle.write(dist / 'Preview.html', 'aLLMedia/Preview.html')

@@ -9,7 +9,7 @@ if ! command -v cargo >/dev/null; then
   echo 'Install Rust from https://rustup.rs and reopen Terminal.'; exit 1
 fi
 if [ ! -f dist/app.js ]; then npm ci && npm run build; fi
-echo 'Building Media Finder locally…'
+echo 'Building aLLMedia locally…'
 cargo build --locked --release
 if [ "$(uname -m)" = arm64 ] && [ -x /usr/bin/sandbox-exec ]; then
   echo 'Setting up offline Qwen (about 415 MB on first launch)…'

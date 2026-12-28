@@ -4,3 +4,7 @@
 /dist/
 *.gguf
 *.sqlite*
+
+__pycache__/
+*.pyc
+.DS_Store
