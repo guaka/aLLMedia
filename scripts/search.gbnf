@@ -1,0 +1,1 @@
+root ::= "{\"kind\":\"" ("book" | "movie" | "series" | "music" | "any") "\",\"title\":\"" [^"\\\x00-\x1F]{1,100} "\"}"

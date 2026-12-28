@@ -1,0 +1,8 @@
+book|Frankenstein|Mary Shelley
+movie|Dune|1984
+music|Blue|Joni Mitchell
+series|Dark|Season 1 · Episode 1
+book|Dune|Frank Herbert
+movie|Arrival|2016
+music|Kind of Blue|Miles Davis
+series|Breaking Bad|Season 2 · Episode 1
