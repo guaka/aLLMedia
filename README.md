@@ -1,10 +1,28 @@
 # aLLMedia
 
+[Android and iOS development builds](mobile/README.md) support offline libraries, reading and playback.
+
 Feature requirements live in [OpenSpec](openspec/README.md). Contributors can use the [OpenSpec CLI](https://openspec.dev/) to propose and validate changes.
 
 **0.1.3 development build** · [Mac guide](MAC.md) · [Build and test](BUILD.md) · [Previous 0.1.2 release](https://github.com/guaka/aLLMedia/releases/tag/v0.1.2)
 
 aLLMedia is a native Mac app for books, films, TV series and music. Rust handles library indexing, chat commands, online catalogs, local inference and saved media. AppKit draws the window and EPUB reader. AVKit plays files from your Mac. Everything runs in one desktop app without a web view or local HTTP server.
+
+## Built-in integrations
+
+| Capability | Mac | Android and iOS |
+|---|---|---|
+| Local files | Library folders and dropped files | Private copies from the system picker |
+| EPUB | Native reader with progress | Shared Rust text reader with progress |
+| PDF | Native reader | Android viewer handoff, iOS PDFKit |
+| Plex | Music search and streaming | Unavailable |
+| Music Assistant | Music search and remote queues, including configured services such as Spotify | Unavailable |
+| YouTube via Piped | Music title metadata only | Unavailable |
+| Book discovery | Open Library and eligible Project Gutenberg EPUB downloads | Unavailable |
+| Film and TV discovery | IMDb, Wikipedia fallback, TVmaze and JustWatch links | Unavailable |
+| Internet Archive and BitTorrent | Search, download and optional sharing | Unavailable |
+
+[Optional plugins](plugins/README.md) add offline Kokoro EPUB speech and a phone assistant. These features are enabled at build time.
 
 ## Run on macOS
 

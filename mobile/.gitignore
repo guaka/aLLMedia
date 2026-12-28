@@ -1,0 +1,8 @@
+core/target/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/src/main/jniLibs/
+build/
+*.xcodeproj/
+ios/plugins.json
