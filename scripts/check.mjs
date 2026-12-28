@@ -1,15 +1,10 @@
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { launchBrowser, messageSender, startServer } from "./check-utils.mjs";
 import assert from "node:assert/strict";
 const keywords = process.env.MEDIA_FINDER_KEYWORDS_ONLY === "1";
-const server = spawn("target/release/media-finder");
+const server = await startServer({ keywordsOnly: keywords });
 let browser;
 try {
-  const link = String((await once(server.stdout, "data"))[0])
-    .trim()
-    .split(" ")
-    .pop();
+  const { link } = server;
   const [url, token] = link.split("/#");
   assert.equal(
     (
@@ -39,9 +34,7 @@ try {
       .status,
     400,
   );
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM || "/usr/local/bin/chromium",
-  });
+  browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err));
@@ -125,10 +118,7 @@ try {
     .waitFor();
   assert.equal(await page.getByRole("checkbox").count(), 0);
   const input = page.getByLabel("Search library");
-  const send = async (q) => {
-    await input.fill(q);
-    await input.press("Enter");
-  };
+  const send = messageSender(page);
   await input.fill("Play Aphex Twin");
   assert.deepEqual(remote, []);
   await input.press("Enter");

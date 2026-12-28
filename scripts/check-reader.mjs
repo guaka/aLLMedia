@@ -1,6 +1,4 @@
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { launchBrowser, startServer } from "./check-utils.mjs";
 import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,9 +36,7 @@ try {
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "book.epub"), epub);
   await writeFile(join(dir, "title"), "Reader test");
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM || "/usr/local/bin/chromium",
-  });
+  browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -49,14 +45,8 @@ try {
     if (r.url().startsWith("https:")) errors.push(r.url());
   });
   const launch = async () => {
-    server = spawn("target/release/media-finder", [], {
-      env: { ...process.env, HOME: home, MEDIA_FINDER_KEYWORDS_ONLY: "1" },
-    });
-    const link = String((await once(server.stdout, "data"))[0])
-      .trim()
-      .split(" ")
-      .pop();
-    await page.goto(link);
+    server = await startServer({ home });
+    await page.goto(server.link);
     await page.getByText("Read EPUB", { exact: true }).first().click();
     await page.getByRole("dialog").waitFor();
   };

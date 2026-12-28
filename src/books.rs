@@ -14,15 +14,7 @@ fn valid(id: &str) -> bool {
         && id.bytes().all(|c| c.is_ascii_digit())
 }
 fn root() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    if !home.is_absolute() {
-        return None;
-    }
-    Some(home.join(if cfg!(target_os = "macos") {
-        "Library/Application Support/aLLMedia/Books"
-    } else {
-        ".local/share/aLLMedia/Books"
-    }))
+    Some(crate::storage::data_root()?.join("Books"))
 }
 fn entry(base: &Path, id: &str) -> Option<Value> {
     if !valid(id) {

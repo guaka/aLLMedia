@@ -14,15 +14,7 @@ pub const LIMIT: u64 = 16 * 1024 * 1024 * 1024;
 const KINDS: [&str; 3] = ["music", "movie", "series"];
 
 fn root() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    if !home.is_absolute() {
-        return None;
-    }
-    Some(home.join(if cfg!(target_os = "macos") {
-        "Library/Application Support/aLLMedia/Media"
-    } else {
-        ".local/share/aLLMedia/Media"
-    }))
+    Some(crate::storage::data_root()?.join("Media"))
 }
 fn directory(p: &Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| m.is_dir())
