@@ -19,7 +19,8 @@ esac
 get() {
   if [ ! -f "$1" ] || [ "$(checksum "$1")" != "$2" ]; then
     if [ ! -f "$1.part" ] || [ "$(checksum "$1.part")" != "$2" ]; then
-      curl -q --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --max-time 600 --max-filesize "$3" "$4" -o "$1.part"
+      curl -q --proto '=https' --proto-redir '=https' -fLsS --retry 3 --retry-max-time 180 \
+        --connect-timeout 15 --max-time 600 --max-filesize "$3" "$4" -o "$1.part"
     fi
     [ "$(checksum "$1.part")" = "$2" ] || { echo "Invalid checksum for $1" >&2; exit 1; }
     mv "$1.part" "$1"
