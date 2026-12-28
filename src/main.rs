@@ -3,7 +3,7 @@ mod books;
 mod catalogs;
 mod imdb;
 mod saved;
-mod storage;
+use media_finder::storage;
 #[cfg(unix)]
 mod desktop;
 #[cfg(target_os = "macos")]

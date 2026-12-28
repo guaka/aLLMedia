@@ -28,4 +28,5 @@ get() {
 get llama.tar.gz "$digest" 250000000 "https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-$archive.tar.gz"
 mkdir -p llama
 tar -xzf llama.tar.gz -C llama --strip-components=1
+[ "${1:-}" != "--runtime-only" ] || exit 0
 get model ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a 396705472 https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf

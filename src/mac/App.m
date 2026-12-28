@@ -64,6 +64,9 @@ static NSView *spacer(void) {
 
 @implementation AMApp {
     AMWindow *_window;
+    NSPanel *_settings;
+    NSDictionary *_modelState;
+    NSString *_modelTask;
     NSTableView *_table;
     NSStackView *_empty, *_now;
     NSTextField *_editor, *_status, *_model, *_playingTitle;
@@ -100,6 +103,7 @@ static NSView *spacer(void) {
         item.submenu = menu;
     }
     [app addItemWithTitle:@"About aLLMedia" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [app addItemWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","].target = self;
     [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Hide aLLMedia" action:@selector(hide:) keyEquivalent:@"h"];
     [app addItemWithTitle:@"Quit aLLMedia" action:@selector(terminate:) keyEquivalent:@"q"];
@@ -145,6 +149,7 @@ static NSView *spacer(void) {
     _model = label(@"Checking local model…",12,NSFontWeightMedium);
     _model.textColor = NSColor.secondaryLabelColor;
     NSStackView *header = stack(@[_model,spacer(),
+        [self button:@"Settings…" action:@selector(settings:) data:nil],
         [self button:@"Add Files…" action:@selector(choose:) data:nil],
         [self button:@"New Chat" action:@selector(reset:) data:nil]],NO,10);
 
@@ -229,9 +234,97 @@ static NSView *spacer(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self focus:nil];
     [self loadLibrary:@{@"action":@"start"}];
-    request(@{@"action":@"model"}, ^(NSDictionary *r){
-        self->_model.stringValue = [r[@"model"] boolValue] ? @"Local model · Qwen3 0.6B" : @"Keyword search";
+    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
+}
+
+- (void)settings:(id)sender {
+    if (!_settings) {
+        _settings = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,600,450)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+        _settings.title = @"Settings";
+        _settings.releasedWhenClosed = NO;
+        [_settings center];
+    }
+    [self renderSettings];
+    [_settings makeKeyAndOrderFront:nil];
+}
+
+- (void)updateModels:(NSDictionary *)data message:(NSString *)message {
+    if (_modelTask) return;
+    _modelTask = message;
+    [self renderSettings];
+    request(data, ^(NSDictionary *state) {
+        self->_modelTask = nil;
+        self->_modelState = state ?: @{@"error":@"Unable to read model settings. Close and reopen the app."};
+        self->_model.stringValue = state[@"name"] ?: @"Model unavailable";
+        [self renderSettings];
     });
+}
+
+- (void)modelAction:(AMButton *)sender {
+    NSDictionary *data = sender.payload;
+    NSString *message = @"Updating local model…";
+    if ([data[@"action"] isEqual:@"downloadModel"])
+        message = [NSString stringWithFormat:@"Downloading and verifying %@…",data[@"name"]];
+    [self updateModels:data message:message];
+}
+
+- (void)renderSettings {
+    if (!_settings) return;
+    NSView *body = [NSView new];
+    _settings.contentView = body;
+    BOOL enabled = [_modelState[@"enabled"] boolValue];
+    NSString *current = _modelState[@"active"];
+    NSTextField *subtitle = label(@"Text only  ·  8,192-token context  ·  Runs on this Mac",13,NSFontWeightRegular);
+    subtitle.textColor = NSColor.secondaryLabelColor;
+    NSStackView *column = stack(@[label(@"Local models",21,NSFontWeightSemibold),subtitle],YES,10);
+    [body addSubview:column];
+    [NSLayoutConstraint activateConstraints:@[
+        [column.topAnchor constraintEqualToAnchor:body.topAnchor constant:20],
+        [column.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:24],
+        [column.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-24]
+    ]];
+    NSArray *options = [@[@{@"id":@"off",@"name":@"Keyword search",@"installed":@YES,
+        @"detail":@"Search by title or artist without a language model."}]
+        arrayByAddingObjectsFromArray:_modelState[@"models"] ?: @[]];
+    for (NSDictionary *option in options) {
+        NSString *key = option[@"id"], *name = option[@"name"];
+        BOOL active = [key isEqual:current], installed = [option[@"installed"] boolValue];
+        NSBox *line = [NSBox new];
+        line.boxType = NSBoxSeparator;
+        [column addArrangedSubview:line];
+        [line.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
+        NSString *title = option[@"mb"] ? [NSString stringWithFormat:@"%@  ·  %@ MB",name,option[@"mb"]] : name;
+        NSTextField *detail = label(option[@"detail"],12,NSFontWeightRegular);
+        detail.textColor = NSColor.secondaryLabelColor;
+        NSStackView *row = stack(@[stack(@[label(title,13,NSFontWeightSemibold),detail],YES,3),spacer()],NO,6);
+        if (active) {
+            NSTextField *badge = label(@"✓ Active",13,NSFontWeightMedium);
+            badge.textColor = NSColor.controlAccentColor;
+            [row addArrangedSubview:badge];
+        } else {
+            if ([option[@"removable"] boolValue]) {
+                NSButton *remove = [self button:@"Remove" action:@selector(modelAction:)
+                    data:@{@"action":@"removeModel",@"id":key}];
+                remove.enabled = enabled && !_modelTask;
+                [row addArrangedSubview:remove];
+            }
+            NSButton *select = [self button:installed ? @"Use" : @"Download & Use" action:@selector(modelAction:)
+                data:@{@"action":installed ? @"useModel" : @"downloadModel",@"id":key,@"name":name}];
+            select.enabled = enabled && !_modelTask;
+            [row addArrangedSubview:select];
+        }
+        [column addArrangedSubview:row];
+        [row.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
+    }
+    NSString *note = _modelTask ?: _modelState[@"error"] ?: (enabled ?
+        @"Models download from Hugging Face. First use may also fetch llama.cpp from GitHub." :
+        @"Local models require Apple silicon and keyword-only mode turned off.");
+    NSTextField *footer = [NSTextField wrappingLabelWithString:note];
+    footer.font = [NSFont systemFontOfSize:12];
+    footer.textColor = _modelState[@"error"] && !_modelTask ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
+    [column addArrangedSubview:footer];
+    [footer.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
 }
 
 - (void)focus:(id)sender { [_window makeFirstResponder:_editor]; }
@@ -306,7 +399,7 @@ static NSView *spacer(void) {
         request(@{@"action":@"reply",@"message":message,@"context":@{@"results":results,@"recent":recent}},
             ^(NSDictionary *response) {
                 turn[@"answer"] = response[@"answer"] ?: @"Local reply unavailable.";
-                if ([response[@"model"] boolValue]) turn[@"note"] = @"Qwen3 0.6B · Local reply";
+                if (response[@"modelName"]) turn[@"note"] = [response[@"modelName"] stringByAppendingString:@" · Local reply"];
                 [self render];
             });
     } else {
@@ -337,7 +430,7 @@ static NSView *spacer(void) {
         if (self->_plan == plan) self->_matches = items;
         turn[@"items"] = items;
         turn[@"play"] = r[@"play"];
-        NSString *method = [r[@"used"] boolValue] ? @"Qwen3 0.6B" :
+        NSString *method = [r[@"used"] boolValue] ? (r[@"modelName"] ?: @"Local model") :
             [r[@"fallback"] boolValue] ? @"Keyword fallback" : @"Keyword search";
         turn[@"note"] = r ? [NSString stringWithFormat:@"%lu local %@ · %@%@", (unsigned long)items.count,
             items.count == 1 ? @"match" : @"matches", method, [plan[@"private"] boolValue] ? @" · Private" : @""]

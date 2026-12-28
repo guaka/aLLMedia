@@ -12,7 +12,7 @@ else
 fi
 exec /usr/bin/sandbox-exec \
   -D "RUNTIME=$runtime" -D "BIN=$runtime/llama-completion" \
-  -D "MODEL=$root/.local/model" -D "GRAMMAR=$root/scripts/search.gbnf" \
+  -D "MODEL=${MF_MODEL:?}" -D "GRAMMAR=$root/scripts/search.gbnf" \
   -p '(version 1)
     (deny default)
     (allow process-exec (literal (param "BIN")))
@@ -26,5 +26,5 @@ exec /usr/bin/sandbox-exec \
     (allow file-read* (literal (param "MODEL")) (literal (param "GRAMMAR"))
       (literal "/dev/stdin") (literal "/dev/fd/0")
       (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))' \
-  "$runtime/llama-completion" -m "$root/.local/model" --offline --no-warmup -no-cnv \
-  --device none -ngl 0 --no-display-prompt --temp 0 -t 2 -c 1024 "$@" -f /dev/stdin
+  "$runtime/llama-completion" -m "$MF_MODEL" --offline --no-warmup -no-cnv \
+  --device none -ngl 0 --no-display-prompt --temp 0 -t 2 -c 8192 "$@" -f /dev/stdin
