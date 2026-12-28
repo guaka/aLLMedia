@@ -2,6 +2,8 @@
 mod books;
 mod catalogs;
 mod imdb;
+#[cfg(unix)]
+mod providers;
 mod saved;
 use media_finder::storage;
 #[cfg(unix)]

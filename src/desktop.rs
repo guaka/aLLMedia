@@ -1,13 +1,14 @@
 //! In-process actions shared by the AppKit controls. The view owns its
 //! transient history. File identities and persistent state stay in Rust.
-use crate::{books, catalogs, saved};
+use crate::{books, catalogs, providers::Providers, saved};
 use media_finder::{conversation::{self, Plan}, Library};
 use serde_json::{json, Value};
-use std::{io::{Read, Write}, path::Path, sync::Mutex};
+use std::{io::{Read, Write}, path::Path, sync::{Arc, Mutex}};
 
 pub struct Desktop {
     pub library: Mutex<Library>,
     saved: Mutex<Vec<Value>>,
+    providers: Mutex<(u64, Arc<Providers>)>,
 }
 
 fn matches(item: &Value, plan: &Plan) -> bool {
@@ -39,7 +40,11 @@ fn matching_track<'a>(items: &'a [Value], title: &str) -> Option<&'a Value> {
 
 impl Desktop {
     pub fn new(library: Library) -> Self {
-        Self { library: Mutex::new(library), saved: Mutex::new(Vec::new()) }
+        Self {
+            library: Mutex::new(library),
+            saved: Mutex::new(Vec::new()),
+            providers: Mutex::new((0, Arc::new(Providers::load()))),
+        }
     }
 
     fn reload(&self) -> Option<()> {
@@ -125,7 +130,31 @@ impl Desktop {
             }
             "route" => conversation::route(data["message"].as_str()?, plan().as_ref(), data["private"] == true),
             "reply" => self.reply(data),
-            "search" => self.local(&plan()?),
+            "search" => {
+                let plan = plan()?;
+                let mut result = self.local(&plan)?;
+                result["providers"] = self.providers.lock().ok()?.1.names(&plan);
+                Some(result)
+            }
+            "providerSettings" => Providers::settings(data),
+            "providerSave" => {
+                let mut current = self.providers.lock().ok()?;
+                let result = Providers::settings(data)?;
+                *current = (current.0+1, Arc::new(Providers::load()));
+                Some(result)
+            }
+            "providerConnect" => Providers::connect(data),
+            "providerSearch" => {
+                let (version, providers) = self.providers.lock().ok()?.clone();
+                let mut group = providers.search(data["provider"].as_str()?, &plan()?)?;
+                for item in group["items"].as_array_mut()? { item["version"] = json!(version); }
+                Some(group)
+            }
+            "providerPlay" => {
+                let (version, providers) = self.providers.lock().ok()?.clone();
+                if data["version"] != version { return Some(json!({"stale":true})); }
+                providers.play(data)
+            }
             "catalog" => {
                 let kind = data["kind"].as_str()?;
                 let mut group = catalogs::lookup(&plan()?,kind)?;

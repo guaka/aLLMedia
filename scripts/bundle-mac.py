@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory(dir=local) as work:
                 CFBundleIdentifier='local.allmedia.desktop', CFBundleVersion='5',
                 CFBundleShortVersionString='0.1.3', CFBundleInfoDictionaryVersion='6.0',
                 CFBundleIconFile='AppIcon.icns', NSHighResolutionCapable=True,
+                NSLocalNetworkUsageDescription='Find nearby Music Assistant servers and connect to your music services for search and playback.',
+                NSBonjourServices=['_mass._tcp'],
                 LSMinimumSystemVersion='12.0', NSPrincipalClass='NSApplication')
     (contents/'Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copyfile('scripts/AppIcon.icns',res/'AppIcon.icns')

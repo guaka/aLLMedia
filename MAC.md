@@ -15,6 +15,16 @@ Click the gear in the footer or press ⌘, to open local model settings. Switch 
 
 Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.
 
+## Connect music services
+
+Open **aLLMedia → Settings…** (⌘,). The three tabs are **Models**, **Plex** and **Music Assistant**. In **Plex**, choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. In **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
+
+Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
+
+On a trusted home network, you can enter just `homeassistant.local` or a local IP. This uses unencrypted HTTP. For HTTPS, enter the full server URL and port. The app saves tokens in an owner-only plain-text file on this Mac.
+
+Search again after connecting. **Play** streams Plex tracks to your Mac or lets you choose a Music Assistant player. **Local only** skips both services. Use **Disconnect** in Settings to remove a saved connection.
+
 ## Add and play your files
 
 Choose **Add Files…** (⌘O) or drop files or folders onto the window. You can add more without clearing the conversation. These files stay available for the session. Use **Save to aLLMedia** on supported audio or video to keep a separate copy in the app after quitting. Saved files can be up to 16 GiB each and live under `~/Library/Application Support/aLLMedia/Media/`. Allow enough disk space for the copy. The app leaves the original in place and remembers where you stopped playing the saved copy.

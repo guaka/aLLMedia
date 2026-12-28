@@ -88,12 +88,15 @@ static NSView *spacer(void) {
 
 #import "Chats.h"
 #import "ResultRow.h"
+#import "Connections.h"
 @interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @end
 
 @implementation AMApp {
     AMWindow *_window;
     NSPanel *_settings;
+    NSTabView *_settingsTabs;
+    AMConnection *_plexConnection, *_assistantConnection;
     NSScrollView *_modelList;
     NSInteger _modelFilter;
     NSDictionary *_modelState;
@@ -402,11 +405,45 @@ static NSView *spacer(void) {
     [self renderSettings];
 }
 
+- (void)setupSettingsTabs {
+    _settingsTabs = [[NSTabView alloc] initWithFrame:_settings.contentView.bounds];
+    _settingsTabs.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [_settings.contentView addSubview:_settingsTabs];
+    _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
+    _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
+    for (NSString *name in @[@"Models", @"Plex", @"Music Assistant"]) {
+        NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
+        item.label = name;
+        item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
+        [_settingsTabs addTabViewItem:item];
+        if ([name isEqual:@"Models"]) continue;
+        BOOL plex = [name isEqual:@"Plex"];
+        AMConnection *connection = plex ? _plexConnection : _assistantConnection;
+        NSTextField *hint = [NSTextField wrappingLabelWithString:plex ?
+            @"Search your Plex music library and play tracks on this Mac. Sign in through your browser or enter a server address and token manually." :
+            @"Search your Music Assistant library and choose a player for each track. Connect to discover nearby servers or enter a server address and access token."];
+        NSTextField *notice = [NSTextField wrappingLabelWithString:
+            @"Tokens are stored in an owner-only plain-text file on this Mac. Use HTTPS on untrusted networks. Local only skips this service during searches."];
+        notice.font = [NSFont systemFontOfSize:12];
+        notice.textColor = NSColor.secondaryLabelColor;
+        NSStackView *page = stack(@[connection.view,hint,notice],YES,16);
+        [item.view addSubview:page];
+        for (NSView *row in page.arrangedSubviews) [row.widthAnchor constraintEqualToAnchor:page.widthAnchor].active = YES;
+        [NSLayoutConstraint activateConstraints:@[
+            [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
+            [page.leadingAnchor constraintEqualToAnchor:item.view.leadingAnchor constant:24],
+            [page.trailingAnchor constraintEqualToAnchor:item.view.trailingAnchor constant:-24]
+        ]];
+    }
+    [_settingsTabs selectTabViewItemAtIndex:0];
+}
+
 - (void)renderSettings {
     if (!_settings) return;
+    if (!_settingsTabs) [self setupSettingsTabs];
     NSPoint offset = _modelList ? _modelList.contentView.bounds.origin : NSZeroPoint;
-    NSView *body = [NSView new];
-    _settings.contentView = body;
+    NSView *body = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
+    [_settingsTabs tabViewItemAtIndex:0].view = body;
     BOOL enabled = [_modelState[@"enabled"] boolValue];
     NSString *current = _modelState[@"active"];
     NSTextField *subtitle = label(@"Text only  ·  8,192-token context  ·  Runs on this Mac",13,NSFontWeightRegular);
@@ -415,10 +452,9 @@ static NSView *spacer(void) {
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(filterModels:)];
     filters.selectedSegment = _modelFilter;
     [filters setAccessibilityLabel:@"Filter local models"];
-    filters.segmentDistribution = NSSegmentDistributionFillEqually;
-    filters.controlSize = NSControlSizeLarge;
-    NSStackView *headingStack = stack(@[label(@"Local models",21,NSFontWeightSemibold),subtitle,filters],YES,8);
-    [filters.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
+    NSStackView *top = stack(@[label(@"Local models",21,NSFontWeightSemibold),spacer(),filters],NO,12);
+    NSStackView *headingStack = stack(@[top,subtitle],YES,8);
+    [top.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
     [body addSubview:headingStack];
     NSScrollView *list = [NSScrollView new];
     _modelList = list;
@@ -702,6 +738,7 @@ static NSView *spacer(void) {
         NSArray *items = r[@"items"] ?: @[];
         if (tab.plan == plan) tab.matches = items;
         turn[@"items"] = items;
+        turn[@"providers"] = r[@"providers"];
         turn[@"play"] = r[@"play"];
         NSString *method = [r[@"used"] boolValue] ? (r[@"modelName"] ?: @"Local model") :
             [r[@"fallback"] boolValue] ? @"Keyword fallback" : @"Keyword search";
@@ -726,10 +763,13 @@ static NSView *spacer(void) {
         [kind isEqual:@"screen"] ? @[@"movie",@"series"] : @[kind];
     NSMutableArray *groups = [NSMutableArray array];
     turn[@"groups"] = groups;
-    for (NSString *k in kinds) {
+    NSArray *providers = turn[@"providers"] ?: @[];
+    for (NSString *k in [providers arrayByAddingObjectsFromArray:kinds]) {
         NSMutableDictionary *group = [@{@"text":[NSString stringWithFormat:@"Searching %@…",k]} mutableCopy];
         [groups addObject:group];
-        NSDictionary *data = @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":tab.matches ?: @[]};
+        NSDictionary *data = [providers containsObject:k] ?
+            @{@"action":@"providerSearch", @"provider":k, @"plan":plan} :
+            @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":tab.matches ?: @[]};
         [tab.lookups addOperationWithBlock:^{
             NSDictionary *r = AMCall(data);
             [NSOperationQueue.mainQueue addOperationWithBlock:^{
@@ -813,7 +853,9 @@ static NSView *spacer(void) {
     NSTextField *sub = label(detail,12,NSFontWeightRegular);
     sub.textColor = NSColor.secondaryLabelColor;
     NSStackView *line = stack(@[image,resultLabels(title,sub)],NO,9);
-    if ([local[@"kind"] isEqual:@"book"]) {
+    if (data[@"track"]) {
+        [line addArrangedSubview:[self button:@"Play" action:@selector(playRow:) data:data]];
+    } else if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
             [line addArrangedSubview:[self button:@"Read EPUB" action:@selector(read:) data:local]];
         else if ([local[@"detail"] isEqual:@"PDF"] && local[@"media"])
@@ -937,13 +979,58 @@ static NSView *spacer(void) {
 
 - (void)playRow:(AMButton *)sender { [self play:sender.payload]; }
 
+- (void)playConnected:(NSDictionary *)item target:(NSDictionary *)target ticket:(NSUInteger)ticket {
+    _status.stringValue = [NSString stringWithFormat:@"Connecting to %@…",item[@"source"]];
+    NSMutableDictionary *data = [@{@"action":@"providerPlay", @"provider":item[@"source"],
+                                   @"track":item[@"track"],@"version":item[@"version"]} mutableCopy];
+    data[@"target"] = target[@"id"];
+    request(data, ^(NSDictionary *r){
+        if (ticket != self->_selection) return;
+        self->_status.stringValue = @"";
+        if (r[@"stale"]) {
+            self->_status.stringValue = @"Music services changed. Search again to refresh these tracks.";
+        } else if (r[@"stream"]) {
+            [self startPlayer:item url:[NSURL URLWithString:r[@"stream"]]];
+        } else if (r[@"targets"]) {
+            NSArray *targets = r[@"targets"];
+            if (!targets.count) { self->_status.stringValue = @"No players available."; return; }
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = [NSString stringWithFormat:@"Play “%@” on…",item[@"title"]];
+            NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,290,26) pullsDown:NO];
+            for (NSDictionary *choice in targets) {
+                [picker.menu addItemWithTitle:choice[@"name"] action:NULL keyEquivalent:@""];
+            }
+            [picker selectItemAtIndex:0];
+            alert.accessoryView = picker;
+            [alert addButtonWithTitle:@"Play"];
+            [alert addButtonWithTitle:@"Cancel"];
+            if ([alert runModal] == NSAlertFirstButtonReturn && ticket == self->_selection)
+                [self playConnected:item target:targets[picker.indexOfSelectedItem] ticket:ticket];
+        } else if ([r[@"sent"] boolValue]) {
+            self->_status.stringValue = [NSString stringWithFormat:@"Sent %@ to %@",item[@"title"],target[@"name"]];
+        } else {
+            self->_status.stringValue = [NSString stringWithFormat:@"%@ playback failed. Check your connection and permissions.",item[@"source"]];
+        }
+    });
+}
+
 - (void)play:(NSDictionary *)item {
+    if (item[@"track"]) {
+        [self playConnected:item target:nil ticket:++_selection];
+        return;
+    }
     [self stop:nil];
     NSUInteger ticket = _selection;
     request(@{@"action":@"play",@"media":item[@"media"]}, ^(NSDictionary *r){
         if (ticket != self->_selection) return;
         if (!r[@"path"]) { self->_status.stringValue = @"The local file is missing, changed or unsupported."; return; }
-        NSURL *url = [NSURL fileURLWithPath:r[@"path"]];
+        [self startPlayer:item url:[NSURL fileURLWithPath:r[@"path"]]];
+    });
+}
+
+- (void)startPlayer:(NSDictionary *)item url:(NSURL *)url {
+        [self stop:nil];
+        if (!url) { _status.stringValue = @"Invalid playback address."; return; }
         AVPlayer *player = [AVPlayer playerWithURL:url];
         self->_playing = item;
         self->_playingTitle.stringValue = item[@"title"];
@@ -953,7 +1040,6 @@ static NSView *spacer(void) {
         self->_playerView.player = player;
         self->_now.hidden = NO;
         [player.currentItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew context:NULL];
-    });
 }
 
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
