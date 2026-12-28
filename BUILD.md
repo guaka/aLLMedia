@@ -51,3 +51,19 @@ In a Git checkout, run `npm run build` then `python3 scripts/package-mac.py`. Op
 - `scripts/` holds tests, sandbox launchers, the model grammar, packaging tools, app icon and licenses for Qwen and fflate.
 
 Keep model weights, downloaded tools, generated bundles, dependencies and personal media outside Git. For future releases, tag the exact source commit used to build the app.
+
+## Pull request checks
+
+Use a dedicated branch and open a draft pull request against the branch containing the app. After the source import lands, use `main` as the base. The CI workflow runs on pull requests and pushes to `main`. New pushes cancel older runs for the same PR. GitHub Actions uses read-only repository access. These checks do not publish releases.
+
+To reproduce the Linux job with Node 24 and Rust installed, run the following in a clean checkout.
+
+```sh
+npm ci
+npx --no-install playwright install --with-deps chromium
+npm run ci
+```
+
+Set `CHROMIUM` to an existing Chromium executable to skip the browser installation. The script builds the UI before Rust, runs the Rust tests and checks chat, catalog links, folder drops, reading, playback and persistence. It uses mocked catalogs and keyword mode to avoid model downloads. Follow the [README checks](README.md#checks) for real Qwen inference.
+
+The macOS job tests with the native app feature and builds Apple Silicon and Intel executables. Packaging, signing and manual launch checks are separate release steps.
