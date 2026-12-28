@@ -1,0 +1,4 @@
+- [x] 1.1 Collapse setup controls and show a selectable address on demand.
+- [x] 1.2 Check Plex music access and respect Local only.
+- [x] 1.3 Expand exact artists and albums with bounded requests.
+- [x] 1.4 Add offline regression tests and an opt-in AVPlayer check.

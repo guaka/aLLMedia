@@ -19,7 +19,9 @@ Movie results can include a year and cast from IMDb, with Wikipedia as a fallbac
 
 Open **aLLMedia → Settings…** (⌘,). In **Plex**, choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. In **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
 
-Enter `Aphex Twin plex` in the chat on the right to search just Plex. Tracks appear on the left. Say `play the second one` to start that track.
+Opening the Plex tab checks the saved server for a music library unless **Local only** is on. Expand **Connection details** to copy the server address or change the connection. A failed check leaves your settings intact.
+
+Enter `Aphex Twin plex` in the chat on the right to search just Plex. Exact artist and album matches show up to ten tracks from that artist or album. Say `play the second one` to start that track.
 
 Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
 

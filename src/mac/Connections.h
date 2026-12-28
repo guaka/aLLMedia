@@ -8,10 +8,11 @@
 
 @implementation AMConnection {
     NSString *_name, *_url;
-    NSTextField *_status;
-    NSButton *_primary, *_manual, *_remove;
+    NSTextField *_status, *_address, *_hint;
+    NSButton *_primary, *_manual, *_remove, *_disclosure;
+    NSStackView *_details;
     BOOL _plex;
-    NSUInteger _attempt;
+    NSUInteger _attempt, _probe;
 }
 
 - (instancetype)initWithName:(NSString *)name {
@@ -21,41 +22,93 @@
     _primary = [NSButton buttonWithTitle:_plex ? @"Sign in to Plex…" : @"Connect…" target:self action:@selector(begin:)];
     _manual = [NSButton buttonWithTitle:_plex ? @"Manual…" : @"Use Token…" target:self action:@selector(manual:)];
     _remove = [NSButton buttonWithTitle:@"Disconnect" target:self action:@selector(remove:)];
-    _status = label(@"",12,NSFontWeightRegular);
-    _status.textColor = NSColor.secondaryLabelColor;
-    NSStackView *heading = stack(@[resultIcon(@{@"source":name}),label(name,14,NSFontWeightSemibold),
-                                   spacer(),_primary,_manual],NO,5);
-    NSStackView *detail = stack(@[_status,spacer(),_remove],NO,5);
-    _view = stack(@[heading,detail],YES,2);
-    for (NSView *row in @[heading,detail]) [row.widthAnchor constraintEqualToAnchor:_view.widthAnchor].active = YES;
+    _status = [NSTextField wrappingLabelWithString:@""];
+    _status.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    NSStackView *heading = stack(@[resultIcon(@{@"source":name}),label(name,17,NSFontWeightSemibold),
+                                   _status,spacer(),_remove],NO,10);
+    _disclosure = [NSButton buttonWithTitle:@"Connection details" target:self action:@selector(toggleDetails:)];
+    _disclosure.bordered = NO;
+    _disclosure.imagePosition = NSImageLeading;
+    _disclosure.contentTintColor = NSColor.controlAccentColor;
+    _hint = [NSTextField wrappingLabelWithString:_plex ?
+        @"Connect Plex to search your music and play tracks on this Mac." :
+        @"Connect Music Assistant to search your music and choose a player."];
+    _address = [NSTextField wrappingLabelWithString:@""];
+    _address.selectable = YES;
+    _address.lineBreakMode = NSLineBreakByCharWrapping;
+    [_address setAccessibilityLabel:@"Server address"];
+    NSTextField *notice = [NSTextField wrappingLabelWithString:
+        @"Tokens are saved in plain text on this Mac, readable only by your account. Use HTTPS on untrusted networks."];
+    notice.font = [NSFont systemFontOfSize:12];
+    notice.textColor = NSColor.secondaryLabelColor;
+    NSStackView *actions = stack(@[_primary,_manual],NO,8);
+    _details = stack(@[_hint,_address,actions,notice],YES,12);
+    _view = stack(@[heading,_disclosure,_details],YES,14);
+    for (NSView *row in @[heading,_details,_hint,_address,notice])
+        [row.widthAnchor constraintEqualToAnchor:_view.widthAnchor].active = YES;
     [self refresh];
     return self;
 }
 
+- (void)showDetails:(BOOL)show {
+    _details.hidden = !show;
+    _disclosure.image = [NSImage imageWithSystemSymbolName:show ? @"chevron.down" : @"chevron.right"
+                                   accessibilityDescription:nil];
+    [_disclosure setAccessibilityValue:show ? @"Expanded" : @"Collapsed"];
+}
+
+- (void)toggleDetails:(id)sender { [self showDetails:_details.hidden]; }
+
 - (void)refresh {
+    ++_attempt;
+    ++_probe;
     NSDictionary *state = AMCall(@{@"action":@"providerSettings",@"provider":_name});
     _url = state[@"url"];
     BOOL managed = [state[@"environment"] boolValue];
     _primary.enabled = _manual.enabled = state && !managed;
     _remove.title = @"Disconnect";
-    _remove.hidden = !_url.length;
+    BOOL connected = _url.length && !managed;
+    _remove.hidden = _disclosure.hidden = !connected;
+    _address.stringValue = _url ?: @"";
+    _address.hidden = !connected;
+    _hint.hidden = connected;
+    [self showDetails:!connected && _primary.enabled];
     _status.stringValue = !state ? @"Cannot read providers.json." : managed ? @"Configured by environment variables." :
-        _url.length ? [@"Connected · " stringByAppendingString:_url] : @"Not connected";
-    _status.toolTip = _status.stringValue;
+        connected ? @"Saved" : @"Not connected";
+    _status.textColor = NSColor.secondaryLabelColor;
+}
+
+- (void)verifyPlex:(BOOL)localOnly {
+    if (!_plex || !_url.length || !_primary.enabled) return;
+    NSUInteger probe = ++_probe;
+    _status.textColor = NSColor.secondaryLabelColor;
+    _status.stringValue = localOnly ? @"Saved · Local only is on" : @"Checking connection…";
+    if (localOnly) return;
+    request(@{@"action":@"plexStatus"}, ^(NSDictionary *result) {
+        if (probe != self->_probe) return;
+        BOOL music = [result[@"music"] boolValue];
+        self->_status.stringValue = !result ? @"Can’t reach Plex. Check the server or sign in again." :
+            music ? @"Connected" : @"No music library available";
+        self->_status.textColor = music ? NSColor.systemGreenColor : NSColor.systemOrangeColor;
+        if (!music) [self showDetails:YES];
+    });
 }
 
 - (void)busy:(NSString *)message {
+    ++_probe;
     _primary.enabled = _manual.enabled = NO;
+    _disclosure.hidden = YES;
+    [self showDetails:NO];
     _remove.hidden = NO;
     _remove.title = @"Cancel";
     _status.stringValue = message;
-    _status.toolTip = message;
+    _status.textColor = NSColor.secondaryLabelColor;
 }
 
 - (void)fail:(NSString *)message {
     [self refresh];
     _status.stringValue = message;
-    _status.toolTip = message;
+    _status.textColor = NSColor.systemRedColor;
 }
 
 - (void)remove:(id)sender {
@@ -69,7 +122,7 @@
 
 - (void)check:(NSDictionary *)fields urls:(NSArray *)urls index:(NSUInteger)i {
     NSUInteger attempt = _attempt;
-    [self busy:[@"Checking " stringByAppendingString:urls[i]]];
+    [self busy:@"Checking connection…"];
     NSMutableDictionary *body = [fields mutableCopy];
     [body addEntriesFromDictionary:@{@"action":@"providerConnect",@"provider":_name,@"url":urls[i]}];
     request(body, ^(NSDictionary *result){
@@ -81,7 +134,11 @@
         }
         NSDictionary *saved = AMCall(@{@"action":@"providerSave",@"provider":self->_name,
             @"url":result[@"url"],@"token":result[@"token"]});
-        if (saved) [self refresh];
+        if (saved) {
+            [self refresh];
+            self->_status.stringValue = @"Connected";
+            self->_status.textColor = NSColor.systemGreenColor;
+        }
         else [self fail:@"Could not save this connection."];
     });
 }

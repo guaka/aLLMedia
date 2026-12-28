@@ -145,6 +145,10 @@ impl Desktop {
                 Some(result)
             }
             "providerSettings" => Providers::settings(data),
+            "plexStatus" => {
+                let providers = self.providers.lock().ok()?.1.clone();
+                providers.plex_status()
+            }
             "archiveSearch" => crate::archive::search(&plan()?),
             "torrentPrepare" => self.torrents.prepare(data),
             "torrentExternal" => self.torrents.external(),

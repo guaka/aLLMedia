@@ -8,9 +8,15 @@
 static NSDictionary *position;
 static NSData *pdfBytes;
 static BOOL rejectPosition;
+static NSDictionary *plexStatus;
 char *am_call(const char *input) {
     NSData *request = [NSData dataWithBytes:input length:strlen(input)];
     NSDictionary *data = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    if ([data[@"action"] isEqual:@"plexStatus"]) {
+        if (!plexStatus) return NULL;
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:plexStatus options:0 error:NULL];
+        return strndup(bytes.bytes,bytes.length);
+    }
     if ([data[@"action"] isEqual:@"providerSettings"]) {
         return strdup([data[@"provider"] isEqual:@"Plex"] ? "{\"url\":\"https://plex.example.org\"}" : "{\"url\":\"\"}");
     }
@@ -237,7 +243,26 @@ static void checkSettings(void) {
     assert([[app valueForKey:@"torrentBar"] window] == panel);
     assert(![[app valueForKey:@"torrentStop"] isEnabled]);
     assert(![[app valueForKey:@"torrentReveal"] isEnabled]);
+    plexStatus = @{@"music":@YES};
     [sections selectTabViewItemWithIdentifier:@"Plex"];
+    NSTextField *status = [plex valueForKey:@"status"];
+    awaitResult(^BOOL{ return [status.stringValue isEqual:@"Connected"]; });
+    NSButton *details = [plex valueForKey:@"disclosure"];
+    NSTextField *address = [plex valueForKey:@"address"];
+    assert(!details.hidden && address.hiddenOrHasHiddenAncestor && [[plex valueForKey:@"primary"] isHiddenOrHasHiddenAncestor]);
+    [details performClick:nil];
+    assert(address.selectable && [address.stringValue isEqual:@"https://plex.example.org"]);
+    assert(!address.hiddenOrHasHiddenAncestor && ![[plex valueForKey:@"manual"] isHiddenOrHasHiddenAncestor]);
+    [details performClick:nil];
+    [plex verifyPlex:YES];
+    assert([status.stringValue containsString:@"Local only"]);
+    plexStatus = @{@"music":@NO};
+    [plex verifyPlex:NO];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"No music"]; });
+    assert(!address.hiddenOrHasHiddenAncestor);
+    plexStatus = nil;
+    [plex verifyPlex:NO];
+    awaitResult(^BOOL{ return [status.stringValue containsString:@"Can’t reach"]; });
     assert(plex.view.window == panel && assistant.view.window == nil);
     assert(![[plex valueForKey:@"remove"] isHidden] && [[assistant valueForKey:@"remove"] isHidden]);
     [plex busy:@"Checking…"];
@@ -249,7 +274,7 @@ static void checkSettings(void) {
     assert(![[plex valueForKey:@"primary"] isEnabled]);
     [plex remove:nil];
     assert([[plex valueForKey:@"primary"] isEnabled]);
-    assert([[[plex valueForKey:@"status"] stringValue] containsString:@"plex.example.org"]);
+    assert([status.stringValue isEqual:@"Saved"]);
     [sections selectTabViewItemWithIdentifier:@"Models"];
     NSSegmentedControl *filters = (NSSegmentedControl *)findView(sections.selectedTabViewItem.view,NSSegmentedControl.class);
     assert(filters.selectedSegment == 2);

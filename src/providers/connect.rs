@@ -186,8 +186,9 @@ impl Providers {
         let server = Server::new(&url, token.clone())?;
         if plex {
             token.as_ref()?;
-            server.request("/library/sections", "X-Plex-Token: ", None)?["MediaContainer"]
-                .as_object()?;
+            if !plex::Plex(server).music_library()? {
+                return Some(json!({"error":"No music library available. Check Plex sharing permissions."}));
+            }
         } else {
             assistant::Assistant(server)
                 .command("player_queues/all", json!({}))?
