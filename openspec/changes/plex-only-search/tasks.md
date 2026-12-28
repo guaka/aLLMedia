@@ -1,0 +1,3 @@
+- [x] 1.1 Parse explicit searches and follow-ups.
+- [x] 1.2 Restrict lookups and return conversational responses.
+- [x] 1.3 Test isolation and numbered playback offline.

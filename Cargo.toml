@@ -23,3 +23,7 @@ cc = "1"
 [features]
 # Keep existing packaging commands working. macOS always uses AppKit.
 mac-app = []
+
+# Keep app code debuggable while checking large local model files at launch.
+[profile.dev.package.sha2]
+opt-level = 3

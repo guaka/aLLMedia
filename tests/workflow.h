@@ -5,8 +5,9 @@
 @end
 @implementation FixtureApp
 - (void)scheduleSave {}
+- (void)windowWillClose:(NSNotification *)note {}
 - (void)play:(NSDictionary *)item {
-    [self.selections addObject:item[@"media"]];
+    [self.selections addObject:item[@"media"] ?: item[@"track"]];
     [self setValue:item forKey:@"playing"];
 }
 @end
@@ -22,10 +23,7 @@ static NSArray *fixtureLibrary(void) {
 
 static NSDictionary *fixtureResponse(NSDictionary *data) {
     NSString *action = data[@"action"];
-    if ([action isEqual:@"model"]) return @{@"active":@"off",@"models":@[]};
-    if ([action isEqual:@"providerSearch"])
-        return @{@"source":@"Plex",@"items":@[@{@"source":@"Plex",@"track":@"stream",
-            @"version":@1,@"title":@"Blue"}]};
+    if ([action isEqual:@"model"] || [action isEqual:@"restoreModel"]) return @{@"active":@"off",@"models":@[]};
     if ([action isEqual:@"export"]) {
         assert([data[@"path"] isEqual:@"/fixture/audio.wav"]);
         return [data[@"media"] isEqual:@"song"] ? @{} : nil;
@@ -64,6 +62,9 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         return @{@"items":fixtureLibrary(),@"added":@4};
     if ([action isEqual:@"route"]) {
         NSString *message = data[@"message"];
+        if ([message isEqual:@"Blue plex"])
+            return @{@"plan":@{@"term":@"Blue",@"kind":@"music",@"private":data[@"private"],@"plex_only":@YES}};
+        if ([message isEqual:@"play the second one"]) return @{@"command":@"select",@"index":@2};
         if ([message isEqual:@"why"]) return @{@"chat":@YES};
         if ([message isEqual:@"pause"]) return @{@"command":message};
         if ([message isEqual:@"help"]) return @{@"answer":@"Help text"};
@@ -71,16 +72,29 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         return @{@"plan":@{@"term":message,@"kind":@"any",@"private":data[@"private"]}};
     }
     if ([action isEqual:@"search"]) {
+        if ([data[@"plan"][@"plex_only"] boolValue])
+            return @{@"items":@[],@"providers":[data[@"plan"][@"private"] boolValue] ? @[] : @[@"Plex"]};
         if ([data[@"plan"][@"private"] boolValue])
             return @{@"items":@[fixtureLibrary()[1]],@"play":fixtureLibrary()[1]};
         return @{@"items":fixtureLibrary(),@"fallback":@YES};
     }
+    if ([action isEqual:@"providerSearch"]) {
+        assert(![data[@"plan"][@"private"] boolValue] && [data[@"provider"] isEqual:@"Plex"]);
+        if (![data[@"plan"][@"plex_only"] boolValue])
+            return @{@"source":@"Plex",@"items":@[@{@"source":@"Plex",@"track":@"stream",
+                @"version":@1,@"title":@"Blue"}]};
+        return @{@"source":@"Plex",@"items":@[
+            @{@"source":@"Plex",@"title":@"Blue",@"track":@"1"},
+            @{@"source":@"Plex",@"title":@"Blue live",@"track":@"2"}]};
+    }
     if ([action isEqual:@"archiveSearch"]) {
+        assert(![data[@"plan"][@"plex_only"] boolValue]);
         assert(![data[@"plan"][@"private"] boolValue]);
         return @{@"source":@"Internet Archive",@"items":@[@{@"source":@"Internet Archive",
             @"title":@"Fixture",@"detail":@"CC0",@"archive":@"fixture",@"url":@"https://archive.org/details/fixture"}]};
     }
     if ([action isEqual:@"catalog"]) {
+        assert(![data[@"plan"][@"plex_only"] boolValue]);
         assert(![data[@"plan"][@"private"] boolValue]);
         NSString *kind = data[@"kind"];
         if ([kind isEqual:@"series"]) return nil;
@@ -155,6 +169,56 @@ static void checkConnections(void) {
     puts("PASS provider retry, cancellation, stale tracks and playback errors");
 }
 
+static void checkSearchPrivacy(void) {
+    // Never exercise persistence against a real chat file.
+    NSString *home = NSProcessInfo.processInfo.environment[@"CFFIXED_USER_HOME"];
+    supportFolder = [NSURL fileURLWithPath:home isDirectory:YES];
+    assert(home.length && [chatFile().path hasPrefix:[home stringByAppendingString:@"/"]]);
+    FixtureApp *app = [FixtureApp new];
+    [app buildWindowWithChats:nil];
+    [app updateTabs];
+    [app render];
+    NSButton *privacy = [app valueForKey:@"private"];
+    assert(!privacy.superview);
+    [[app settingsButton] performClick:nil];
+    NSTabView *sections = [app valueForKey:@"settingsTabs"];
+    [sections selectTabViewItemWithIdentifier:@"Search"];
+    assert([privacy isDescendantOf:sections.selectedTabViewItem.view]);
+    [privacy performClick:nil];
+    [sections selectTabViewItemWithIdentifier:@"Models"];
+    [app renderSettings];
+    [sections selectTabViewItemWithIdentifier:@"Search"];
+    assert(privacy.state == NSControlStateValueOn);
+    [[app valueForKey:@"settings"] close];
+    [app newTab:nil];
+    assert(privacy.state == NSControlStateValueOn);
+    [app saveChats];
+    [[app valueForKey:@"window"] close];
+
+    FixtureApp *restored = [FixtureApp new];
+    [restored buildWindowWithChats:readChats()];
+    [restored updateTabs];
+    [restored render];
+    NSButton *option = [restored valueForKey:@"private"];
+    assert(option.state == NSControlStateValueOn && !option.superview);
+    NSTextField *editor = [restored valueForKey:@"editor"];
+    editor.stringValue = @"Blue plex";
+    [editor sendAction:editor.action to:editor.target];
+    AMSearchTab *tab = [restored valueForKey:@"tab"];
+    awaitResult(^BOOL{ return [tab.turns.lastObject[@"answer"] containsString:@"Local only"]; });
+    assert([tab.plan[@"private"] boolValue] && !tab.turns.lastObject[@"groups"]);
+    [[restored settingsButton] performClick:nil];
+    [[restored valueForKey:@"settingsTabs"] selectTabViewItemWithIdentifier:@"Search"];
+    [option performClick:nil];
+    [[restored valueForKey:@"settings"] close];
+    editor.stringValue = @"Blue plex";
+    [editor sendAction:editor.action to:editor.target];
+    awaitResult(^BOOL{ return tab.remote.count == 2; });
+    assert(![tab.plan[@"private"] boolValue]);
+    [[restored valueForKey:@"window"] close];
+    puts("PASS Settings → Search, Local only across tabs and disk restore, blocked and enabled Plex searches");
+}
+
 static void checkWorkflow(void) {
     FixtureApp *app = [FixtureApp new];
     app.selections = [NSMutableArray array];
@@ -165,6 +229,11 @@ static void checkWorkflow(void) {
     [window.contentView layoutSubtreeIfNeeded];
     assert(!window.visible);
     NSTableView *table = [app valueForKey:@"table"];
+    NSTableView *chat = [app valueForKey:@"chat"];
+    assert(NSMaxX(table.enclosingScrollView.frame) < NSMinX(chat.enclosingScrollView.frame));
+    id (^messageView)(NSInteger) = ^id(NSInteger row) {
+        return [app tableView:chat viewForTableColumn:nil row:row];
+    };
     NSTextField *editor = [app valueForKey:@"editor"];
     NSTextField *status = [app valueForKey:@"status"];
     NSButton *privacy = [app valueForKey:@"private"];
@@ -195,8 +264,9 @@ static void checkWorkflow(void) {
     send(@"pause");
     assert([tab.turns.lastObject[@"answer"] isEqual:@"Nothing is playing."]);
     send(@"help");
-    assert([[view(2) stringValue] isEqual:@"help"]);
-    assert([[view(3) stringValue] isEqual:@"Help text"]);
+    assert([[messageView(2) stringValue] isEqual:@"help"]);
+    assert([[messageView(3) stringValue] isEqual:@"Help text"]);
+    assert(table.numberOfRows == 5);
     privacy.state = NSControlStateValueOn;
     send(@"  Blue  ");
     awaitResult(^BOOL{ return app.selections.count == 1; });
@@ -217,23 +287,23 @@ static void checkWorkflow(void) {
         AMButton *review = (AMButton *)result.arrangedSubviews[2];
         assert(review.action == @selector(archiveTorrent:) && [review.payload isEqual:@"fixture"]);
     }
-    NSInteger index = [rows indexOfObjectIdenticalTo:search];
-    NSStackView *question = view(index);
+    NSInteger index = [[app valueForKey:@"messages"] indexOfObjectIdenticalTo:search];
+    NSStackView *question = messageView(index);
     AMButton *toggle = (AMButton *)question.arrangedSubviews.lastObject;
     assert(toggle.action == @selector(toggle:) && toggle.payload == search);
     NSInteger expanded = table.numberOfRows;
     [app toggle:toggle];
-    assert(table.numberOfRows == index+1);
-    question = view(index);
+    assert(table.numberOfRows == 0);
+    question = messageView(index);
     assert([[question.arrangedSubviews.lastObject title] isEqual:@"Show Results"]);
     [app toggle:toggle];
     assert(table.numberOfRows == expanded);
     send(@"why");
     assert([tab.turns.lastObject[@"answer"] isEqual:@"Thinking locally…"]);
     awaitResult(^BOOL{ return tab.turns.lastObject[@"note"] != nil; });
-    NSTextField *answer = view(expanded+1);
+    NSTextField *answer = messageView(chat.numberOfRows-1);
     assert(answer.selectable && [answer.stringValue containsString:@"Line two"]);
-    assert([app tableView:table heightOfRow:expanded+1] > [app tableView:table heightOfRow:expanded]);
+    assert([app tableView:chat heightOfRow:chat.numberOfRows-1] > [app tableView:chat heightOfRow:chat.numberOfRows-2]);
 
     NSDictionary *group = search[@"groups"][2];
     NSInteger book = [rows indexOfObjectIdenticalTo:group]+1;
@@ -273,6 +343,12 @@ static void checkWorkflow(void) {
     assert([[[app valueForKey:@"model"] stringValue] containsString:@"50%"]);
     awaitResult(^BOOL{ return !timer.valid; });
     assert([[[app valueForKey:@"model"] stringValue] containsString:@"Fixture"]);
+    send(@"Blue plex");
+    awaitResult(^BOOL{ return tab.remote.count == 2; });
+    assert([tab.turns.lastObject[@"answer"] containsString:@"2 tracks"]);
+    assert(table.numberOfRows == 3);
+    send(@"play the second one");
+    assert([app.selections.lastObject isEqual:@"2"]);
     window.delegate = nil;
     [window close];
     puts("PASS offline library, chat, catalog, save, playback selection and model lifecycle");

@@ -18,6 +18,8 @@ You can also double-click **Start aLLMedia.command**. The executable keeps its o
 
 ### Local models
 
+The Mac app starts with keyword search while it verifies the selected model in the background. The footer shows the model name once verification succeeds. If verification fails, keyword search stays available.
+
 On Apple silicon, open **Settings…** (⌘,) and select **Download & Use**. You can switch back to keyword search, reuse an installed model or remove an inactive download. The app remembers your choice. All models use an 8,192-token window for text, including the instructions, recent context and reply. The app sends only short excerpts of the conversation and results to the model. Image and audio input are unsupported.
 
 The footer shows the selected model. Settings lists 16 models newest first. Downloads are optional. Larger files need additional memory for inference, and CPU-only generation may time out. Start with a smaller model for fast searches.
@@ -46,7 +48,7 @@ Model downloads come from Hugging Face and live in `~/Library/Application Suppor
 ## Try it
 
 - Click **Add Files…** or drag files or folders into the window. Try “Find the movie Dune”, “the book instead” and “Tell me about the first result”.
-- Select **Local only** or type `local: Dune` to skip online catalogs. Use `search: Help` to search for a title that looks like a command.
+- Turn on **Settings → Search → Local only** for all chats, or type `local: Dune` for one search. Use `search: Help` to search for a title that looks like a command.
 - Play a local file or try “play the second one”, “pause”, “resume” and “what’s playing?”. **Save to aLLMedia** keeps a separate copy of supported audio or video up to 16 GiB. Playback progress for saved copies stays on your Mac.
 - **Download EPUB** saves eligible Project Gutenberg editions. **Read EPUB** opens a saved or dropped book with chapter navigation, adjustable text, themes and local progress. The text reader accepts unencrypted EPUBs up to 32 MiB with limits on expanded text.
 - **Read PDF** opens an unlocked local PDF up to 32 MiB with page navigation, zoom and local page resume.
@@ -58,6 +60,8 @@ cargo run --locked --release -- book="$HOME/Books" movie="$HOME/Movies" music="$
 ```
 
 ## Music Assistant and Plex
+
+Try `Aphex Twin plex`, `search Plex for Aphex Twin`, or `just Plex` after a search. These requests search only Plex tracks. Choose **Play** on the left or say `play the second one` in the chat on the right. Local only takes precedence.
 
 Open **Settings** (⌘,). Each connection is checked before saving and takes effect immediately on new searches. **Disconnect** removes the saved connection from this Mac.
 

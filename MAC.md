@@ -10,14 +10,16 @@ Click the gear in the footer or press ⌘, to open local model settings. Switch 
 
 - Try “Find the movie Dune”, then “the book instead”. Expand earlier results to revisit them.
 - Try “Tell me about the first result” or “Recommend a science fiction book”. On Apple silicon, use **Settings…** (⌘,) to download or switch [local text models](README.md#local-models). Select keyword search to turn off inference. Intel Macs use keyword search and basic replies. Check the active model at the top of the window. Model answers can be wrong.
-- Select **Local only** or type `local: Dune` to search only this device. Use `search: Help` to treat a word like “Help” as a title. Title searches normally send terms to online catalogs.
+- Use the footer gear → **Search → Local only** to keep new searches on this Mac across chats and restarts. On upgrade, the setting stays on if any saved chat used it. For one local search type `local: Dune`. Use `search: Help` to treat “Help” as a title. Title searches normally send terms to online catalogs.
 - **New Chat** (⌘T or ⌘N) opens another tab. Quit with ⌘Q to keep all open chats. ⌘W removes the selected chat. Drafts, result summaries and up to 30 turns per chat are saved as plain text in `~/Library/Application Support/aLLMedia/chats-v1.json`. Search again to refresh restored results.
 
 Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.
 
 ## Connect music services
 
-Open **aLLMedia → Settings…** (⌘,). The three tabs are **Models**, **Plex** and **Music Assistant**. In **Plex**, choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. In **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
+Open **aLLMedia → Settings…** (⌘,). In **Plex**, choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. In **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
+
+Enter `Aphex Twin plex` in the chat on the right to search just Plex. Tracks appear on the left. Say `play the second one` to start that track.
 
 Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
 

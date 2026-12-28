@@ -1,0 +1,3 @@
+- [x] 1.1 Separate results and chat, keeping playback controls shared.
+- [x] 1.2 Move Local only to Search settings and migrate old snapshots.
+- [x] 1.3 Exercise controls, disk restoration and search routing in offline tests.

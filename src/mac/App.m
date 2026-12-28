@@ -72,7 +72,6 @@ static NSView *spacer(void) {
 @property(nonatomic,strong) NSOperationQueue *lookups;
 @property(nonatomic,copy) NSString *draft;
 @property(nonatomic) NSPoint origin;
-@property(nonatomic) BOOL localOnly;
 @end
 @implementation AMSearchTab
 - (instancetype)init {
@@ -111,7 +110,8 @@ static NSView *spacer(void) {
     NSTimer *_progressTimer;
     NSProgressIndicator *_progressBar;
     NSTextField *_progressText;
-    NSTableView *_table;
+    NSTableView *_table, *_chat;
+    NSMutableArray *_messages;
     NSStackView *_empty, *_now;
     NSTextField *_editor, *_status, *_model, *_playingTitle;
     NSButton *_private;
@@ -211,7 +211,7 @@ static NSView *spacer(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self focus:nil];
     [self loadLibrary:@{@"action":@"start"}];
-    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
+    [self updateModels:@{@"action":@"restoreModel"} message:@"Keyword search ready · Checking local model…"];
 }
 
 - (void)buildWindowWithChats:(NSDictionary *)state {
@@ -219,6 +219,7 @@ static NSView *spacer(void) {
     _tab = restoreChats(state,_tabs);
     if (!_tab) { _tab = [AMSearchTab new]; [_tabs addObject:_tab]; }
     _rows = [NSMutableArray array];
+    _messages = [NSMutableArray array];
     _library = @[];
     [self menus];
     _window = [[AMWindow alloc] initWithContentRect:NSMakeRect(0,0,940,690)
@@ -227,7 +228,7 @@ static NSView *spacer(void) {
     _window.title = @"aLLMedia";
     _window.delegate = self;
     _window.releasedWhenClosed = NO;
-    _window.contentMinSize = NSMakeSize(680,520);
+    _window.contentMinSize = NSMakeSize(860,520);
     [_window setFrameAutosaveName:@"aLLMedia.Main"];
     [_window registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     __weak AMApp *weakSelf = self;
@@ -278,12 +279,26 @@ static NSView *spacer(void) {
     _table.dataSource = self;
     _table.delegate = self;
     scroll.documentView = _table;
+    [_table setAccessibilityLabel:@"Results"];
+    NSScrollView *conversation = [NSScrollView new];
+    conversation.translatesAutoresizingMaskIntoConstraints = NO;
+    conversation.hasVerticalScroller = YES;
+    _chat = [NSTableView new];
+    _chat.headerView = nil;
+    _chat.style = NSTableViewStyleInset;
+    _chat.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone;
+    [_chat setAccessibilityLabel:@"Conversation"];
+    [_chat addTableColumn:[[NSTableColumn alloc] initWithIdentifier:@"chat"]];
+    _chat.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
+    _chat.dataSource = self;
+    _chat.delegate = self;
+    conversation.documentView = _chat;
 
     NSImageView *icon = [NSImageView imageViewWithImage:NSApp.applicationIconImage];
     [icon.widthAnchor constraintEqualToConstant:78].active = YES;
     [icon.heightAnchor constraintEqualToConstant:78].active = YES;
-    NSTextField *hint = label(@"Search by title or artist, ask a question, or drop files here.",15,NSFontWeightRegular);
-    NSTextField *heading = label(@"What would you like to find?",25,NSFontWeightSemibold);
+    NSTextField *hint = label(@"Drop files here or search in the chat.",14,NSFontWeightRegular);
+    NSTextField *heading = label(@"Your results will appear here",21,NSFontWeightSemibold);
     hint.textColor = NSColor.secondaryLabelColor;
     _empty = stack(@[icon,heading,hint],YES,12);
     _empty.alignment = NSLayoutAttributeCenterX;
@@ -291,10 +306,10 @@ static NSView *spacer(void) {
         field.alignment = NSTextAlignmentCenter;
         [field.widthAnchor constraintEqualToAnchor:_empty.widthAnchor].active = YES;
     }
-    [_empty.widthAnchor constraintEqualToConstant:560].active = YES;
+    [_empty.widthAnchor constraintEqualToConstant:360].active = YES;
 
     _editor = [NSTextField new];
-    _editor.placeholderString = @"Search, ask a question, or control playback";
+    _editor.placeholderString = @"Search or ask a question";
     _editor.bezelStyle = NSTextFieldRoundedBezel;
     _editor.controlSize = NSControlSizeLarge;
     _editor.font = [NSFont systemFontOfSize:16];
@@ -308,12 +323,10 @@ static NSView *spacer(void) {
     [_editor setContentHuggingPriority:100 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [_editor setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSStackView *composer = stack(@[_editor,[self sendButton]],NO,10);
-    _private = [NSButton checkboxWithTitle:@"Local only" target:nil action:NULL];
-    _private.state = _tab.localOnly ? NSControlStateValueOn : NSControlStateValueOff;
-    _private.toolTip = @"Skip online catalogs for new searches";
+    [self localOnlyButton].state = savedLocalOnly(state) ? NSControlStateValueOn : NSControlStateValueOff;
     _status = label(@"",12,NSFontWeightRegular);
     _status.textColor = NSColor.secondaryLabelColor;
-    NSStackView *footer = stack(@[_private,_status,spacer(),_model,[self settingsButton]],NO,10);
+    NSStackView *footer = stack(@[_status,spacer(),_model,[self settingsButton]],NO,10);
 
     _playerView = [AVPlayerView new];
     _playerView.showsFullScreenToggleButton = YES;
@@ -325,9 +338,12 @@ static NSView *spacer(void) {
     [nowTitle.widthAnchor constraintEqualToAnchor:_now.widthAnchor].active = YES;
     [_playerView.widthAnchor constraintEqualToAnchor:_now.widthAnchor].active = YES;
     _now.hidden = YES;
-    NSStackView *bottom = stack(@[_now,composer,footer],YES,8);
-    for (NSView *view in @[composer,footer]) [view.widthAnchor constraintEqualToAnchor:bottom.widthAnchor].active = YES;
-    for (NSView *v in @[tabBar,scroll,_empty,bottom]) [root addSubview:v];
+    NSStackView *bottom = stack(@[_now,footer],YES,8);
+    [footer.widthAnchor constraintEqualToAnchor:bottom.widthAnchor].active = YES;
+    NSBox *divider = [NSBox new];
+    divider.boxType = NSBoxSeparator;
+    divider.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSView *v in @[tabBar,scroll,_empty,divider,conversation,composer,bottom]) [root addSubview:v];
     [NSLayoutConstraint activateConstraints:@[
         [tabBar.topAnchor constraintEqualToAnchor:root.topAnchor constant:10],
         [tabBar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:20],
@@ -335,7 +351,18 @@ static NSView *spacer(void) {
         [scroll.topAnchor constraintEqualToAnchor:tabBar.bottomAnchor constant:6],
         [scroll.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-14],
         [scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+        [divider.leadingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
+        [divider.widthAnchor constraintEqualToConstant:1],
+        [divider.topAnchor constraintEqualToAnchor:scroll.topAnchor],
+        [divider.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor],
+        [conversation.leadingAnchor constraintEqualToAnchor:divider.trailingAnchor],
+        [conversation.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+        [conversation.widthAnchor constraintEqualToAnchor:root.widthAnchor multiplier:0.4],
+        [conversation.topAnchor constraintEqualToAnchor:scroll.topAnchor],
+        [conversation.bottomAnchor constraintEqualToAnchor:composer.topAnchor constant:-10],
+        [composer.leadingAnchor constraintEqualToAnchor:conversation.leadingAnchor constant:12],
+        [composer.trailingAnchor constraintEqualToAnchor:tabBar.trailingAnchor],
+        [composer.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor],
         [_empty.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
         [_empty.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
         [bottom.leadingAnchor constraintEqualToAnchor:tabBar.leadingAnchor],
@@ -416,6 +443,17 @@ static NSView *spacer(void) {
     [self renderSettings];
 }
 
+- (NSButton *)localOnlyButton {
+    if (!_private) _private = [NSButton checkboxWithTitle:@"Local only" target:self action:@selector(changePrivacy:)];
+    return _private;
+}
+
+- (void)changePrivacy:(NSButton *)sender {
+    if (sender.state == NSControlStateValueOn)
+        for (AMSearchTab *tab in _tabs) [tab.lookups cancelAllOperations];
+    [self saveChats];
+}
+
 #include "Torrents.h"
 
 - (void)setupSettingsTabs {
@@ -424,12 +462,25 @@ static NSView *spacer(void) {
     [_settings.contentView addSubview:_settingsTabs];
     _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
     _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
-    for (NSString *name in @[@"Models", @"Plex", @"Music Assistant", @"BitTorrent"]) {
+    for (NSString *name in @[@"Models", @"Search", @"Plex", @"Music Assistant", @"BitTorrent"]) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
         item.label = name;
         item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
         [_settingsTabs addTabViewItem:item];
         if ([name isEqual:@"Models"]) continue;
+        if ([name isEqual:@"Search"]) {
+            NSTextField *detail = [NSTextField wrappingLabelWithString:
+                @"Search only files on this Mac in every chat. New searches skip online catalogs, Plex and Music Assistant."];
+            NSStackView *page = stack(@[[self localOnlyButton],detail],YES,8);
+            [item.view addSubview:page];
+            [NSLayoutConstraint activateConstraints:@[
+                [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
+                [page.leadingAnchor constraintEqualToAnchor:item.view.leadingAnchor constant:24],
+                [page.trailingAnchor constraintEqualToAnchor:item.view.trailingAnchor constant:-24],
+                [detail.widthAnchor constraintEqualToAnchor:page.widthAnchor]
+            ]];
+            continue;
+        }
         if ([name isEqual:@"BitTorrent"]) {
             [self setupTorrents:item.view];
             continue;
@@ -617,8 +668,8 @@ static NSView *spacer(void) {
 - (void)saveChats {
     _tab.draft = _editor.stringValue;
     _tab.origin = _table.visibleRect.origin;
-    _tab.localOnly = _private.state == NSControlStateValueOn;
-    if (!writeChats(chatSnapshot(_tabs,_tab))) _status.stringValue = @"Could not save chats.";
+    if (!writeChats(chatSnapshot(_tabs,_tab,_private.state == NSControlStateValueOn)))
+        _status.stringValue = @"Could not save chats or search settings.";
 }
 - (void)scheduleSave {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveChats) object:nil];
@@ -646,11 +697,9 @@ static NSView *spacer(void) {
     if (tab == _tab) return;
     _tab.draft = _editor.stringValue;
     _tab.origin = _table.visibleRect.origin;
-    _tab.localOnly = _private.state == NSControlStateValueOn;
     [_window makeFirstResponder:nil];
     _tab = tab;
     _editor.stringValue = tab.draft ?: @"";
-    _private.state = tab.localOnly ? NSControlStateValueOn : NSControlStateValueOff;
     _status.stringValue = @"";
     [self updateTabs];
     [self render];
@@ -660,7 +709,6 @@ static NSView *spacer(void) {
 
 - (void)newTab:(id)sender {
     AMSearchTab *tab = [AMSearchTab new];
-    tab.localOnly = _private.state == NSControlStateValueOn;
     [_tabs addObject:tab];
     [self activateTab:tab];
 }
@@ -749,18 +797,22 @@ static NSView *spacer(void) {
             if (turn[@"plan"] != tab.plan || ![self->_tabs containsObject:tab]) return;
             if (self->_tab == tab && turn[@"play"] && selection == self->_selection && tab.turns.lastObject == turn)
                 [self play:turn[@"play"]];
-            if (![turn[@"plan"][@"private"] boolValue]) [self fetchCatalogs:turn tab:tab];
+            if (![turn[@"plan"][@"private"] boolValue] && self->_private.state != NSControlStateValueOn)
+                [self fetchCatalogs:turn tab:tab];
         }];
     }
     [self updateTabs];
     [self render];
-    if (_rows.count) [_table scrollRowToVisible:_rows.count-1];
+    if (turn[@"plan"]) [_table scrollPoint:NSZeroPoint];
+    if (_messages.count) [_chat scrollRowToVisible:_messages.count-1];
 }
 
 - (void)find:(NSMutableDictionary *)turn completion:(dispatch_block_t)complete {
     AMSearchTab *tab = _tab;
     NSDictionary *plan = turn[@"plan"];
-    turn[@"note"] = @"Checking your library…";
+    BOOL plex = [plan[@"plex_only"] boolValue];
+    turn[@"note"] = plex ? @"Plex" : @"Checking your library…";
+    if (plex) turn[@"answer"] = [NSString stringWithFormat:@"I’ll look for “%@” on Plex.",plan[@"term"]];
     request(@{@"action":@"search",@"plan":plan}, ^(NSDictionary *r){
         NSArray *items = r[@"items"] ?: @[];
         if (tab.plan == plan) tab.matches = items;
@@ -772,12 +824,25 @@ static NSView *spacer(void) {
         turn[@"note"] = r ? [NSString stringWithFormat:@"%lu local %@ · %@%@", (unsigned long)items.count,
             items.count == 1 ? @"match" : @"matches", method, [plan[@"private"] boolValue] ? @" · Private" : @""]
             : @"Local search failed.";
+        if (plex) {
+            turn[@"note"] = @"Plex";
+            if ([plan[@"private"] boolValue] || self->_private.state == NSControlStateValueOn)
+                turn[@"answer"] = @"I didn’t contact Plex. To search there, turn off Local only in Settings → Search and ask again without “local:”.";
+            else if (!r) turn[@"answer"] = @"I couldn’t check your Plex connection.";
+            else if (![r[@"providers"] containsObject:@"Plex"])
+                turn[@"answer"] = @"Connect your server in Settings → Plex, then ask me again.";
+        } else if (r && complete) {
+            turn[@"answer"] = items.count ? [NSString stringWithFormat:@"I found %lu %@ on this Mac for “%@”.",
+                (unsigned long)items.count, items.count == 1 ? @"match" : @"matches",plan[@"term"]] :
+                [NSString stringWithFormat:@"I couldn’t find “%@” on this Mac.",plan[@"term"]];
+        }
         if (self->_tab == tab) [self render];
         if (complete) complete();
     });
 }
 
 - (void)refreshMatches {
+    if ([_tab.plan[@"plex_only"] boolValue]) return;
     for (NSMutableDictionary *turn in _tab.turns.reverseObjectEnumerator) {
         if (turn[@"plan"] == _tab.plan) { [self find:turn completion:nil]; break; }
     }
@@ -791,7 +856,13 @@ static NSView *spacer(void) {
     NSMutableArray *groups = [NSMutableArray array];
     turn[@"groups"] = groups;
     NSArray *providers = turn[@"providers"] ?: @[];
-    if (![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"])
+    BOOL plex = [plan[@"plex_only"] boolValue];
+    if (plex) {
+        if (![providers containsObject:@"Plex"]) return;
+        providers = @[@"Plex"];
+        kinds = @[];
+        [turn removeObjectForKey:@"note"];
+    } else if (![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"])
         kinds = [kinds arrayByAddingObject:@"Internet Archive"];
     for (NSString *k in [providers arrayByAddingObjectsFromArray:kinds]) {
         NSMutableDictionary *group = [@{@"text":[NSString stringWithFormat:@"Searching %@…",k]} mutableCopy];
@@ -807,6 +878,13 @@ static NSView *spacer(void) {
                 group[@"text"] = r ? [NSString stringWithFormat:@"%@ · %lu results",r[@"source"],(unsigned long)items.count]
                     : [NSString stringWithFormat:@"%@ lookup unavailable",k.capitalizedString];
                 group[@"items"] = items;
+                if (plex) {
+                    if (!r) turn[@"answer"] = @"I couldn’t reach Plex. Check your server in Settings → Plex and try again.";
+                    else if (!items.count) turn[@"answer"] = [NSString stringWithFormat:@"I couldn’t find “%@” on Plex. Try another title or artist.",plan[@"term"]];
+                    else turn[@"answer"] = [NSString stringWithFormat:@"I found %lu %@ matching “%@” on Plex. %@",
+                        (unsigned long)items.count, items.count == 1 ? @"track" : @"tracks",plan[@"term"],
+                        items.count == 1 ? @"Say “play the first one” to listen." : @"Which one would you like to play?"];
+                }
                 if (tab.plan == plan) [tab.remote addObjectsFromArray:items];
                 if (self->_tab == tab) [self render];
             }];
@@ -817,14 +895,18 @@ static NSView *spacer(void) {
 
 - (void)render {
     [self scheduleSave];
+    BOOL follow = !_messages.count || NSMaxY(_chat.visibleRect) >= NSHeight(_chat.bounds)-4;
     [_rows removeAllObjects];
-    if (!_tab.turns.count && _library.count) {
+    [_messages removeAllObjects];
+    if (!_tab.turns.count) [_messages addObject:@{@"answer":@"What would you like to find? Try a title or artist, or ask me what to play."}];
+    if (!_tab.plan && _library.count) {
         [_rows addObject:@{@"text":@"Your library"}];
         [_rows addObjectsFromArray:_library];
     }
     for (NSDictionary *turn in _tab.turns) {
-        [_rows addObject:turn];
-        if (turn[@"answer"]) [_rows addObject:@{@"answer":turn[@"answer"]}];
+        [_messages addObject:turn];
+        if (turn[@"answer"]) [_messages addObject:@{@"answer":turn[@"answer"]}];
+        if (!turn[@"plan"]) continue;
         if ([turn[@"collapsed"] boolValue]) continue;
         if (turn[@"note"]) [_rows addObject:@{@"text":turn[@"note"]}];
         if (turn[@"items"]) [_rows addObjectsFromArray:turn[@"items"]];
@@ -835,28 +917,35 @@ static NSView *spacer(void) {
     }
     _empty.hidden = _rows.count != 0;
     [_table reloadData];
+    [_chat reloadData];
+    if (follow && _messages.count) [_chat scrollRowToVisible:_messages.count-1];
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return _rows.count; }
+- (NSArray *)rowsForTable:(NSTableView *)table { return table == _chat ? _messages : _rows; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return [self rowsForTable:table].count; }
 - (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row {
-    NSDictionary *data = _rows[row];
-    if (data[@"message"]) return 46;
+    NSDictionary *data = [self rowsForTable:table][row];
     if (data[@"text"]) return 30;
-    if (data[@"answer"]) {
-        NSRect bounds = [data[@"answer"] boundingRectWithSize:NSMakeSize(MAX(520,table.bounds.size.width-100),CGFLOAT_MAX)
-            options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:15]}];
+    if (data[@"answer"] || data[@"message"]) {
+        NSFont *font = data[@"message"] ? [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold] : [NSFont systemFontOfSize:15];
+        CGFloat width = table.bounds.size.width - (data[@"plan"] ? 166 : 60);
+        NSRect bounds = [(data[@"message"] ?: data[@"answer"]) boundingRectWithSize:NSMakeSize(MAX(140,width),CGFLOAT_MAX)
+            options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:font}];
         return ceil(bounds.size.height)+24;
     }
     return 58;
 }
 - (void)windowDidResize:(NSNotification *)note {
+    [_chat noteHeightOfRowsWithIndexesChanged:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,_messages.count)]];
     [_table noteHeightOfRowsWithIndexesChanged:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,_rows.count)]];
 }
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)col row:(NSInteger)row {
-    NSDictionary *data = _rows[row];
+    NSDictionary *data = [self rowsForTable:table][row];
     if (data[@"message"]) {
-        NSTextField *question = label(data[@"message"],17,NSFontWeightSemibold);
+        NSTextField *question = [NSTextField wrappingLabelWithString:data[@"message"]];
+        question.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
+        question.textColor = NSColor.controlAccentColor;
         question.toolTip = data[@"message"];
         if (!data[@"plan"]) return question;
         return stack(@[question,spacer(),[self button:[data[@"collapsed"] boolValue] ? @"Show Results" : @"Collapse"
@@ -1112,6 +1201,16 @@ static NSView *spacer(void) {
     NSMutableArray *choices = [NSMutableArray array];
     NSInteger current = -1;
     NSArray *source = _tab.matches ?: _library;
+    if ([_tab.plan[@"plex_only"] boolValue]) {
+        if (_private.state == NSControlStateValueOn) return @"Local only is on. I didn’t contact Plex.";
+        if (![command isEqual:@"select"] || !_tab.remote.count) return @"Choose a Plex track from the results, or search Plex again.";
+        NSInteger index = [route[@"index"] integerValue];
+        if (index == -1) index = _tab.remote.count;
+        if (index < 1 || index > (NSInteger)_tab.remote.count) return @"Choose a track number from the Plex results.";
+        NSDictionary *item = _tab.remote[index-1];
+        [self play:item];
+        return [NSString stringWithFormat:@"I’ll play “%@” from Plex.",item[@"title"]];
+    }
     if (music && ![@[@"music",@"any"] containsObject:_tab.plan[@"kind"] ?: @""]) source = _library;
     for (NSDictionary *item in source) {
         if ([item[@"kind"] isEqual:@"book"] || !item[@"media"] || (music && ![item[@"kind"] isEqual:@"music"])) continue;

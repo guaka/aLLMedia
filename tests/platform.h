@@ -24,6 +24,7 @@ static BOOL refuseURL;
 @implementation TestWorkspace
 + (instancetype)sharedWorkspace { return [self new]; }
 - (BOOL)openURL:(NSURL *)url { openedURL = url; return !refuseURL; }
+- (void)activateFileViewerSelectingURLs:(NSArray *)urls { openedURL = urls.firstObject; }
 @end
 
 // Keep the event loop under the test's control.
@@ -74,6 +75,9 @@ static NSModalResponse (^dialog)(NSAlert *);
 + (instancetype)standardUserDefaults;
 @end
 @implementation TestDefaults
+static BOOL skipArchive;
+- (BOOL)boolForKey:(NSString *)key { assert([key isEqual:@"SkipArchive"]); return skipArchive; }
+- (void)setBool:(BOOL)value forKey:(NSString *)key { assert([key isEqual:@"SkipArchive"]); skipArchive = value; }
 + (instancetype)standardUserDefaults { return [self new]; }
 - (NSString *)stringForKey:(NSString *)key { return nil; }
 - (void)setObject:(id)value forKey:(NSString *)key {
@@ -89,6 +93,7 @@ static NSModalResponse (^dialog)(NSAlert *);
 @end
 static FileDialog *lastPanel;
 @implementation FileDialog
+- (NSModalResponse)runModal { return NSModalResponseCancel; }
 + (instancetype)openPanel { return lastPanel = [self new]; }
 + (instancetype)savePanel { return lastPanel = [self new]; }
 - (void)beginSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(NSModalResponse))done {

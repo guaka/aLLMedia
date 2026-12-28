@@ -151,8 +151,8 @@ static void checkLifecycle(void) {
     NSMutableDictionary *turn = [@{@"plan":tab.plan,@"message":@"Blue",@"providers":@[@"Plex"]} mutableCopy];
     [tab.turns addObject:turn];
     [app fetchCatalogs:turn tab:tab];
-    awaitResult(^BOOL{ return tab.remote.count == 2; });
-    NSStackView *track = (NSStackView *)[app tableView:[app valueForKey:@"table"] viewForTableColumn:nil row:2];
+    awaitResult(^BOOL{ return tab.remote.count == 3; });
+    NSStackView *track = (NSStackView *)[app tableView:[app valueForKey:@"table"] viewForTableColumn:nil row:1];
     AMButton *play = (AMButton *)track.arrangedSubviews.lastObject;
     assert(play.action == @selector(playRow:) && [play.payload[@"track"] isEqual:@"stream"]);
     [app newTab:nil];
