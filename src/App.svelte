@@ -128,6 +128,27 @@
     if (playing?.src?.startsWith("blob:")) URL.revokeObjectURL(playing.src);
     playing = null;
   }
+  async function enrichVideo(hit) {
+    if (!status.native) return;
+    const source = playing;
+    try {
+      const info = await post("/youtube-info", hit.video);
+      if (!info || playing !== source) return;
+      const seconds = Math.floor(info.duration || 0);
+      const duration = seconds
+        ? Math.floor(seconds / 60) + "m " + (seconds % 60) + "s"
+        : "";
+      source.detail = [
+        info.channel || hit.detail,
+        duration,
+        info.availability?.replaceAll("_", " "),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    } catch {
+      /* The embedded player works independently of metadata. */
+    }
+  }
   function play(item) {
     stop();
     error = "";
@@ -662,6 +683,7 @@
                 hit.video +
                 "?autoplay=1&playsinline=1",
             };
+            enrichVideo(hit);
           }}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -917,6 +939,7 @@
     </div>
     {#key playing.src}
       {#if playing.kind === "youtube"}
+        {#if playing.detail}<aside>{playing.detail}</aside>{/if}
         <iframe
           title={playing.title}
           src={playing.src}

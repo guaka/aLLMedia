@@ -1,5 +1,6 @@
 mod books;
 mod imdb;
+mod youtube;
 #[cfg(all(target_os = "macos", feature = "mac-app"))]
 mod mac;
 mod saved;
@@ -78,7 +79,7 @@ fn handle(
         }
         (
             &Method::Post,
-            path @ ("/search" | "/status" | "/external" | "/reply" | "/imdb" | "/save" | "/books"
+            path @ ("/search" | "/status" | "/external" | "/reply" | "/youtube-info" | "/imdb" | "/save" | "/books"
             | "/download" | "/epub" | "/position" | "/import" | "/saved" | "/copy"),
         ) => {
             // Browsers cannot issue this custom header cross-origin without a successful preflight.
@@ -134,6 +135,8 @@ fn handle(
                     }
                     let input: Message = serde_json::from_str(&body).ok()?;
                     serde_json::json!({"answer":library.lock().ok()?.answer(&input.q,&input.context)})
+                } else if route == "/youtube-info" {
+                    youtube::metadata(serde_json::from_str::<&str>(&body).ok()?).unwrap_or(serde_json::Value::Null)
                 } else if route == "/imdb" {
                     imdb::search(&serde_json::from_str::<String>(&body).ok()?)?
                 } else if route == "/epub" {
@@ -231,7 +234,7 @@ fn serve(
             }
             continue;
         }
-        if matches!(req.url(), "/download" | "/imdb" | "/copy" | "/import") {
+        if matches!(req.url(), "/download" | "/youtube-info" | "/imdb" | "/copy" | "/import") {
             use std::sync::atomic::Ordering::SeqCst;
             if active.load(SeqCst) >= 8 {
                 let _ = req.respond(Response::empty(503));
