@@ -195,6 +195,10 @@ static void checkDisabledLookups(void) {
         NSString *expected = screen ? @"IMDb" : plex ? @"Plex is off" : @"No more sources";
         assert([turn[@"answer"] containsString:expected]);
         if (!screen) assert(!tab.remote.count);
+        if ([source isEqual:@"YouTube"]) {
+            [app fetchCatalogs:turn tab:tab];
+            assert(![turn[@"groups"] count] && [turn[@"answer"] containsString:@"enable more sources"]);
+        }
         [moduleDefaults() setBool:NO forKey:moduleKey(source)];
     }
     [moduleDefaults() setBool:NO forKey:moduleKey(@"Internet Archive")];
