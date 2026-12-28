@@ -34,18 +34,22 @@ unsafe extern "C" fn am_release(value: *mut c_char) {
     drop(CString::from_raw(value));
 }
 
-// Keep the EPUB byte buffer alive for the synchronous consumer. Avoid
+// Keep the book byte buffer alive for the synchronous consumer. Avoid
 // serializing entire books or giving the UI arbitrary filesystem access.
 #[no_mangle]
 unsafe extern "C" fn am_read(
-    id: *const c_char, downloaded: bool,
+    id: *const c_char, downloaded: bool, pdf: bool,
     consume: extern "C" fn(*const u8, usize, *const c_char, *mut libc::c_void),
     context: *mut libc::c_void,
 ) {
     let _ = std::panic::catch_unwind(|| {
         let id = CStr::from_ptr(id).to_str().ok()?;
-        let bytes = if downloaded { books::read(id)? }
-            else { SESSION.get()?.library.lock().ok()?.epub(id)? };
+        let bytes = match (downloaded, pdf) {
+            (true, true) => return None,
+            (true, false) => books::read(id)?,
+            (false, true) => SESSION.get()?.library.lock().ok()?.pdf(id)?,
+            (false, false) => SESSION.get()?.library.lock().ok()?.epub(id)?,
+        };
         let key = CString::new(format!("{:x}", Sha256::digest(&bytes))).ok()?;
         consume(bytes.as_ptr(), bytes.len(), key.as_ptr(), context);
         Some(())

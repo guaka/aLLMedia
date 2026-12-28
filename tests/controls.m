@@ -1,12 +1,25 @@
 #import "App.m"
+#import <PDFKit/PDFKit.h>
 #include <assert.h>
 #include "chat-results.h"
 
 // Keep the control tests offline and independent of user storage.
-char *am_call(const char *input) { abort(); }
-void am_release(char *value) { abort(); }
-void am_read(const char *identifier, bool downloaded,
-             void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) { abort(); }
+static NSDictionary *position;
+static NSData *pdfBytes;
+char *am_call(const char *input) {
+    NSData *request = [NSData dataWithBytes:input length:strlen(input)];
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    assert([data[@"action"] isEqual:@"position"] && [data[@"key"] isEqual:@"fixture"]);
+    if (data[@"position"]) position = data[@"position"];
+    NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"value":position ?: @{}} options:0 error:NULL];
+    return strndup(result.bytes,result.length);
+}
+void am_release(char *value) { free(value); }
+void am_read(const char *identifier, bool downloaded, bool pdf,
+             void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) {
+    assert(!downloaded && pdf && !strcmp(identifier,"local"));
+    consume(pdfBytes.bytes,pdfBytes.length,"fixture",context);
+}
 
 static NSView *findView(NSView *view, Class type) {
     if ([view isKindOfClass:type]) return view;
@@ -15,6 +28,25 @@ static NSView *findView(NSView *view, Class type) {
         if (match) return match;
     }
     return nil;
+}
+
+static void checkPDF(void) {
+    NSDictionary *item = @{@"title":@"Sample",@"media":@"local"};
+    pdfBytes = [@"%PDF-invalid" dataUsingEncoding:NSUTF8StringEncoding];
+    assert(![AMPDFReader loadBook:item]);
+    PDFDocument *document = [PDFDocument new];
+    for (NSUInteger i=0; i<3; i++) [document insertPage:[PDFPage new] atIndex:i];
+    pdfBytes = document.dataRepresentation;
+    AMPDFReader *reader = [[AMPDFReader alloc] initWithBook:[AMPDFReader loadBook:item]];
+    PDFView *view = (PDFView *)findView(reader.window.contentView,PDFView.class);
+    assert(view && !view.acceptsDraggedFiles && view.document.pageCount == 3);
+    [view goToNextPage:nil];
+    [reader close];
+    assert([position[@"page"] isEqual:@1]);
+    reader = [[AMPDFReader alloc] initWithBook:[AMPDFReader loadBook:item]];
+    view = (PDFView *)findView(reader.window.contentView,PDFView.class);
+    assert(view.currentPage == [view.document pageAtIndex:1]);
+    [reader close];
 }
 
 static void checkSettings(void) {
@@ -113,6 +145,7 @@ static void checkSettings(void) {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        checkPDF();
         checkSettings();
         checkResultRows();
         checkChatRecovery();

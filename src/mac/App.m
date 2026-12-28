@@ -115,7 +115,7 @@ static NSView *spacer(void) {
     NSMutableArray<AMSearchTab *> *_tabs;
     AMSearchTab *_tab;
     NSSegmentedControl *_strip;
-    AMReader *_reader;
+    NSWindowController<AMBookReader> *_reader;
     NSUInteger _selection, _load;
 }
 
@@ -815,6 +815,8 @@ static NSView *spacer(void) {
     if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
             [line addArrangedSubview:[self button:@"Read EPUB" action:@selector(read:) data:local]];
+        else if ([local[@"detail"] isEqual:@"PDF"] && local[@"media"])
+            [line addArrangedSubview:[self button:@"Read PDF" action:@selector(read:) data:local]];
     } else if (local[@"media"]) {
         if (!local[@"uid"]) [line addArrangedSubview:[self button:@"Save to aLLMedia" action:@selector(keep:) data:local]];
         BOOL music = [local[@"kind"] isEqual:@"music"];
@@ -843,14 +845,20 @@ static NSView *spacer(void) {
 
 - (void)read:(AMButton *)sender {
     NSDictionary *item = sender.payload;
-    _status.stringValue = @"Opening EPUB…";
+    BOOL pdf = [item[@"detail"] isEqual:@"PDF"];
+    Class<AMBookReader> reader = pdf ? AMPDFReader.class : AMReader.class;
+    _status.stringValue = pdf ? @"Opening PDF…" : @"Opening EPUB…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
-        NSDictionary *book = [AMReader loadBook:item];
+        NSDictionary *book = [reader loadBook:item];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!book) { self->_status.stringValue = @"Choose an unencrypted text EPUB up to 32 MiB."; return; }
+            if (!book) {
+                self->_status.stringValue = pdf ? @"Choose an unlocked PDF up to 32 MiB."
+                    : @"Choose an unencrypted text EPUB up to 32 MiB.";
+                return;
+            }
             self->_status.stringValue = @"";
             [self->_reader close];
-            self->_reader = [[AMReader alloc] initWithBook:book];
+            self->_reader = [[(Class)reader alloc] initWithBook:book];
             [self->_reader showWindow:nil];
         });
     });

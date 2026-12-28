@@ -109,6 +109,8 @@ pub fn position(input: &Value) -> Option<Value> {
             if !(0.0..=604800.0).contains(&seconds.as_f64()?) {
                 return None;
             }
+        } else if let Some(page) = pos.get("page") {
+            u32::try_from(page.as_u64()?).ok()?;
         } else if pos["index"].as_u64()? > 5000
             || !(0.0..=1.0).contains(&pos["fraction"].as_f64()?)
             || !(16..=30).contains(&pos["font"].as_u64()?)

@@ -147,7 +147,7 @@ static void consume(const uint8_t *bytes, size_t length, const char *key, void *
     NSMutableDictionary *data = [@{@"title":book[@"title"]} mutableCopy];
     NSString *identifier = book[@"pg"] ?: book[@"media"];
     if (!identifier.length) return nil;
-    am_read(identifier.UTF8String,book[@"pg"] != nil,consume,(__bridge void *)data);
+    am_read(identifier.UTF8String,book[@"pg"] != nil,false,consume,(__bridge void *)data);
     return data[@"chapters"] ? data : nil;
 }
 
