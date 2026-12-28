@@ -207,6 +207,8 @@ mod tests {
             json!({"code":"a & b","id":9}),
             json!({"id":9}),
             json!({"id":8}),
+            json!({"id":9,"authToken":"expired"}),
+            Value::Null,
             json!({"id":9,"authToken":"account"}),
             json!([
                 {"provides":"player"},
@@ -228,6 +230,7 @@ mod tests {
             Some(json!({"waiting":true}))
         );
         assert!(plex_login(&body, &server.base).is_none());
+        assert!(plex_login(&body, &server.base).is_none());
         let result = plex_login(&body, &server.base).unwrap();
         assert_eq!(
             result["servers"],
@@ -238,7 +241,13 @@ mod tests {
         assert!(requests[..4]
             .iter()
             .all(|(headers, _)| !headers.contains("X-Plex-Token")));
-        assert!(requests[4].0.contains("X-Plex-Token: account"));
+        assert!(requests[4].0.contains("X-Plex-Token: expired"));
+        assert!(!requests[5].0.contains("X-Plex-Token"));
+        assert!(requests[6].0.contains("X-Plex-Token: account"));
+        // The account endpoint goes offline before the resource request.
+        let (server, requests) = super::super::tests::mock(vec![json!({"id":9,"authToken":"account"})]);
+        assert!(plex_login(&body, &server.base).is_none());
+        assert_eq!(requests.join().unwrap().len(), 1);
         assert!(Providers::connect(&json!({"provider":"Plex","client":"invalid"})).is_none());
     }
 

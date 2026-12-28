@@ -25,6 +25,7 @@ static void checkNavigation(void) {
     assert(![AMReader loadBook:@{@"title":@"Missing"}]);
     NSDictionary *book = [AMReader loadBook:@{@"title":@"Book",@"pg":@"84"}];
     position = @{@"index":@99,@"theme":@"Sepia",@"font":@28};
+    assert([AMPosition(@"fixture") isEqual:position]);
     AMReader *reader = [[AMReader alloc] initWithBook:book];
     NSButton *back = [reader valueForKey:@"back"], *next = [reader valueForKey:@"next"];
     NSPopUpButton *jump = [reader valueForKey:@"jump"], *theme = [reader valueForKey:@"theme"];

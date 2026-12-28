@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_NET_RETRY: 5
+
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -17,8 +20,9 @@ jobs:
   coverage:
     if: github.event_name == 'pull_request'
     name: Measure line coverage
-    runs-on: macos-15
-    timeout-minutes: 20
+    # Keep coverage independent of the Apple Silicon packaging queue.
+    runs-on: macos-26-intel
+    timeout-minutes: 35
     outputs:
       percent: ${{ steps.report.outputs.percent }}
     steps:
@@ -133,8 +137,8 @@ jobs:
 
   mac:
     name: macOS Apple Silicon and Intel
-    runs-on: macos-15
-    timeout-minutes: 20
+    runs-on: macos-26
+    timeout-minutes: 35
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
       MEDIA_FINDER_KEYWORDS_ONLY: "1"
@@ -149,10 +153,11 @@ jobs:
         run: python3 scripts/check-e2e.py
       - name: Build both native app architectures
         run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          for arch in aarch64 x86_64; do
-            cargo build --locked --release --target "$arch-apple-darwin"
-          done
+          # scripts/ci.sh already built the native slice.
+          mkdir -p target/aarch64-apple-darwin/release
+          cp target/release/media-finder target/aarch64-apple-darwin/release/
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin
       - name: Bundle verified model and sign the app ad hoc
         run: |
           sh scripts/setup.sh

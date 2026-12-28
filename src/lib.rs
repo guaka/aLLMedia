@@ -438,7 +438,32 @@ impl Library {
 mod tests {
     use super::*;
     #[test]
+    fn screen_search_combines_movies_and_episodes_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let shows = dir.path().join("Shows");
+        fs::create_dir(&shows).unwrap();
+        fs::write(shows.join("Orion_S01E02.mkv"), []).unwrap();
+        fs::write(shows.join("Orion.mp4"), []).unwrap();
+        let special = dir.path().join("Orion_special.mov");
+        fs::write(&special, []).unwrap();
+        let mut library = Library::load_for_desktop(vec![]).unwrap();
+        assert_eq!(library.add_paths(&[special], "series").unwrap(), 1);
+        assert_eq!(library.add_paths(std::slice::from_ref(&shows), "any").unwrap(), 2);
+        assert_eq!(library.add_paths(&[shows], "any").unwrap(), 0);
+        let results = library.find(&conversation::Plan::parse("watch Orion", None));
+        let items = results["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["kind"], "movie");
+        assert!(items[1..].iter().all(|row| row["kind"] == "series"));
+        assert!(items.iter().any(|row| row["title"] == "Shows · Orion S01E02"));
+    }
+
+    #[test]
     fn scan_respects_entry_budget() {
+        let mut library = Library::load_for_desktop(vec![]).unwrap();
+        assert!(library.query(&" ".repeat(1025)).is_none());
+        let paths = vec![std::path::PathBuf::new(); 50_001];
+        assert_eq!(library.add_paths(&paths, "any").unwrap_err().to_string(), "Too many files");
         let dir = tempfile::tempdir().unwrap();
         let db = rusqlite::Connection::open_in_memory().unwrap();
         let path = dir.path().join("library");

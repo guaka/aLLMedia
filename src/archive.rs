@@ -194,6 +194,7 @@ mod tests {
         plan.term = "...".into();
         assert!(search(&plan).is_none());
         assert!(torrent("../invalid").is_none());
+        assert!(torrent("missing").is_none());
         let mut data = json!({"metadata":{"identifier":"book","title":"Example","mediatype":"texts",
             "licenseurl":"https://creativecommons.org/licenses/by/4.0/"},
             "files":[{"name":"book_archive.torrent","format":"Archive BitTorrent","source":"metadata","btih":"abc"}]});

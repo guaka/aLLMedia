@@ -298,6 +298,29 @@ impl Transfers {
         }
     }
 
+    // Only a list-only response contains the metainfo needed to validate
+    // paths and sizes before starting the actual transfer.
+    fn magnet_bytes(
+        response: &AddTorrentResponse,
+        peers: &mut Vec<std::net::SocketAddr>,
+    ) -> Option<Vec<u8>> {
+        let AddTorrentResponse::ListOnly(meta) = response else {
+            return None;
+        };
+        peers.extend(meta.seen_peers.iter().copied());
+        Some(meta.torrent_bytes.to_vec())
+    }
+
+    fn record_progress(&self, stats: &librqbit::TorrentStats) -> Option<bool> {
+        if stats.error.is_some() {
+            return None;
+        }
+        if !stats.finished {
+            self.update(json!({"stage":"Downloading","total":stats.total_bytes,"received":stats.progress_bytes}));
+        }
+        Some(stats.finished)
+    }
+
     async fn receive(
         &self,
         session: &std::sync::Arc<Session>,
@@ -323,11 +346,7 @@ impl Transfers {
                 .await
                 .ok()?
                 .ok()?;
-                let AddTorrentResponse::ListOnly(meta) = response else {
-                    return None;
-                };
-                peers.extend(meta.seen_peers);
-                meta.torrent_bytes.to_vec()
+                Self::magnet_bytes(&response, &mut peers)?
             }
         };
         let selection = inspect(&bytes)?;
@@ -347,15 +366,7 @@ impl Transfers {
             .await
             .ok()?
             .into_handle()?;
-        loop {
-            let stats = handle.stats();
-            if stats.error.is_some() {
-                return None;
-            }
-            if stats.finished {
-                break;
-            }
-            self.update(json!({"stage":"Downloading","total":stats.total_bytes,"received":stats.progress_bytes}));
+        while !self.record_progress(&handle.stats())? {
             sleep(Duration::from_millis(400)).await;
         }
         Some(json!({"folder":publish(dir,&selection)?}))
@@ -378,6 +389,15 @@ pub(crate) mod tests {
             b"\xa9\x99\x3e\x36\x47\x06\x81\x6a\xba\x3e\x25\x71\x78\x50\xc2\x6c\x9c\xd0\xd8\x9dee",
         );
         bytes
+    }
+
+    #[test]
+    fn file_attributes_prevent_import_of_links_and_padding() {
+        let mut bytes = fixture("example.pdf");
+        bytes.splice(8..8, b"4:attr1:p".iter().copied());
+        assert!(inspect(&bytes).unwrap().files.is_empty());
+        bytes[16] = b'l';
+        assert!(inspect(&bytes).is_none());
     }
 
     #[test]
@@ -438,6 +458,15 @@ pub(crate) mod tests {
         app.prepare(&request).unwrap();
         app.status(true);
         assert_eq!(app.run(false).unwrap()["cancelled"], true);
+        // A second process can remove the storage folder after review.
+        app.prepare(&request).unwrap();
+        let folder = root().unwrap();
+        let moved = folder.with_file_name("previous");
+        fs::rename(&folder, &moved).unwrap();
+        fs::write(&folder, b"blocked").unwrap();
+        assert!(app.run(false).unwrap()["error"].is_string());
+        fs::remove_file(&folder).unwrap();
+        fs::rename(moved, folder).unwrap();
         app.prepare(&request).unwrap();
         app.busy.store(true, Ordering::Release);
         assert!(app.prepare(&request).is_none());
@@ -474,7 +503,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let seeder = sender
+        let added = sender
             .add_torrent(
                 AddTorrent::from_bytes(bytes.clone()),
                 Some(AddTorrentOptions {
@@ -483,13 +512,18 @@ pub(crate) mod tests {
                 }),
             )
             .await
-            .unwrap()
-            .into_handle()
             .unwrap();
+        let mut peers = vec![];
+        assert!(Transfers::magnet_bytes(&added, &mut peers).is_none());
+        assert!(peers.is_empty());
+        let seeder = added.into_handle().unwrap();
         timeout(Duration::from_secs(8), seeder.wait_until_completed())
             .await
             .unwrap()
             .unwrap();
+        let mut failed = seeder.stats();
+        failed.error = Some("disk full".into());
+        assert!(Transfers::default().record_progress(&failed).is_none());
         if seed {
             let app = std::sync::Arc::new(Transfers {
                 local_peers: vec![sender.listen_addr().unwrap()],
