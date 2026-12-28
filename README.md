@@ -8,7 +8,7 @@ aLLMedia is a native Mac app for books, films, TV series and music. Rust handles
 
 ## Run on macOS
 
-Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xcode Command Line Tools and Rust 1.85+.
+Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xcode Command Line Tools and Rust 1.91+.
 
 ```sh
 cargo run --locked --release
@@ -76,6 +76,14 @@ Both services are optional. Music and all-category searches send the term to eac
 Source builds can use radio-guaka’s environment variables: `MUSIC_ASSISTANT_BASE_URL` with `MUSIC_ASSISTANT_TOKEN`, and `PLEX_BASE_URL` with `PLEX_TOKEN`. Setting a base URL in the environment overrides that service’s entire saved configuration.
 
 To add a music service, implement `Provider` in `src/providers/` and register it in `Providers::load`. Return tracks and either a stream, a list of playback targets, or confirmation of remote playback. The app builds the result groups and playback controls from these responses. New adapters require a rebuild.
+
+## Internet Archive and BitTorrent
+
+Online searches include Internet Archive items indexed with an Archive torrent and a Creative Commons or public domain label. Click **Internet Archive ↗** to check the source, attribution and rights, then **Torrent…** to review. Labels are uploader metadata, not proof of permission. Only download or redistribute files you have rights to use. Disable the catalog in **Settings → BitTorrent** or use **Local only**.
+
+Drop a single `.torrent` file, paste a magnet link in chat, or open **Library → BitTorrent…**. Choose **Download in aLLMedia** or **Open in Default App**. No swarm is contacted during search or preview. Built-in transfers use peers, trackers and DHT, which can expose your IP and the torrent identifier. Uploading media requires selecting the sharing checkbox each time. External clients have their own upload rules.
+
+The built-in client handles one v1-compatible torrent at a time (up to 4 MiB of metadata, 2,048 files and 16 GiB total). It selects supported media, PDF and EPUB files. Downloads depend on available peers. Use **Cancel Download**, **Stop Seeding** or **Show in Finder** in the BitTorrent tab. Completed files stay under `~/Library/Application Support/aLLMedia/Torrents/`, alongside copies of torrent files handed to external apps. Interrupted downloads do not resume.
 
 ## Privacy and storage
 

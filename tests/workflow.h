@@ -75,6 +75,11 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
             return @{@"items":@[fixtureLibrary()[1]],@"play":fixtureLibrary()[1]};
         return @{@"items":fixtureLibrary(),@"fallback":@YES};
     }
+    if ([action isEqual:@"archiveSearch"]) {
+        assert(![data[@"plan"][@"private"] boolValue]);
+        return @{@"source":@"Internet Archive",@"items":@[@{@"source":@"Internet Archive",
+            @"title":@"Fixture",@"detail":@"CC0",@"archive":@"fixture",@"url":@"https://archive.org/details/fixture"}]};
+    }
     if ([action isEqual:@"catalog"]) {
         assert(![data[@"plan"][@"private"] boolValue]);
         NSString *kind = data[@"kind"];
@@ -202,10 +207,16 @@ static void checkWorkflow(void) {
     send(@"all");
     NSDictionary *search = tab.turns.lastObject;
     awaitResult(^BOOL{
-        return tab.remote.count == 3 && [search[@"groups"][1][@"text"] containsString:@"unavailable"];
+        return tab.remote.count == [search[@"groups"] count]-1 && [search[@"groups"][1][@"text"] containsString:@"unavailable"];
     });
     assert([first[@"collapsed"] boolValue] && [search[@"note"] containsString:@"Keyword fallback"]);
     NSArray *rows = [app valueForKey:@"rows"];
+    if ([search[@"groups"] count] == 5) {
+        NSDictionary *archive = search[@"groups"][4];
+        NSStackView *result = view([rows indexOfObjectIdenticalTo:archive]+1);
+        AMButton *review = (AMButton *)result.arrangedSubviews[2];
+        assert(review.action == @selector(archiveTorrent:) && [review.payload isEqual:@"fixture"]);
+    }
     NSInteger index = [rows indexOfObjectIdenticalTo:search];
     NSStackView *question = view(index);
     AMButton *toggle = (AMButton *)question.arrangedSubviews.lastObject;

@@ -95,6 +95,12 @@ static NSView *spacer(void) {
 @implementation AMApp {
     AMWindow *_window;
     NSPanel *_settings;
+    NSButton *_torrentStop, *_torrentReveal;
+    NSProgressIndicator *_torrentBar;
+    NSTextField *_torrentState;
+    NSTimer *_torrentTimer;
+    NSString *_torrentFolder;
+    BOOL _torrentBusy;
     NSTabView *_settingsTabs;
     AMConnection *_plexConnection, *_assistantConnection;
     NSScrollView *_modelList;
@@ -178,6 +184,7 @@ static NSView *spacer(void) {
     [library addItemWithTitle:@"New Chat" action:@selector(newTab:) keyEquivalent:@"n"].target = self;
     [library addItemWithTitle:@"Clear Current Chat" action:@selector(reset:) keyEquivalent:@""].target = self;
     [library addItemWithTitle:@"Add Files or Folders…" action:@selector(choose:) keyEquivalent:@"o"].target = self;
+    [library addItemWithTitle:@"BitTorrent…" action:@selector(showTorrents:) keyEquivalent:@""].target = self;
     for (NSString *kind in @[@"book",@"movie",@"music",@"series"]) {
         NSMenuItem *item = [library addItemWithTitle:[NSString stringWithFormat:@"Add %@ Folder…",kind.capitalizedString]
             action:@selector(choose:) keyEquivalent:@""];
@@ -409,18 +416,24 @@ static NSView *spacer(void) {
     [self renderSettings];
 }
 
+#include "Torrents.h"
+
 - (void)setupSettingsTabs {
     _settingsTabs = [[NSTabView alloc] initWithFrame:_settings.contentView.bounds];
     _settingsTabs.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [_settings.contentView addSubview:_settingsTabs];
     _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
     _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
-    for (NSString *name in @[@"Models", @"Plex", @"Music Assistant"]) {
+    for (NSString *name in @[@"Models", @"Plex", @"Music Assistant", @"BitTorrent"]) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
         item.label = name;
         item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
         [_settingsTabs addTabViewItem:item];
         if ([name isEqual:@"Models"]) continue;
+        if ([name isEqual:@"BitTorrent"]) {
+            [self setupTorrents:item.view];
+            continue;
+        }
         BOOL plex = [name isEqual:@"Plex"];
         AMConnection *connection = plex ? _plexConnection : _assistantConnection;
         NSTextField *hint = [NSTextField wrappingLabelWithString:plex ?
@@ -580,6 +593,10 @@ static NSView *spacer(void) {
     }];
 }
 - (void)add:(NSArray *)paths kind:(NSString *)kind {
+    if (paths.count == 1 && [[paths.firstObject pathExtension].lowercaseString isEqual:@"torrent"]) {
+        [self prepareTorrent:@{@"path":paths.firstObject}];
+        return;
+    }
     _status.stringValue = @"Reading files…";
     [self loadLibrary:@{@"action":@"add",@"paths":paths,@"kind":kind}];
 }
@@ -683,6 +700,12 @@ static NSView *spacer(void) {
 - (void)send:(id)sender {
     NSString *message = [_editor.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!message.length) return;
+    if ([message.lowercaseString hasPrefix:@"magnet:"]) {
+        _editor.stringValue = @"";
+        _tab.draft = @"";
+        [self prepareTorrent:@{@"magnet":message}];
+        return;
+    }
     AMSearchTab *tab = _tab;
     NSDictionary *route = AMCall(@{@"action":@"route",@"message":message,@"plan":tab.plan ?: NSNull.null,
                                     @"private":@(_private.state == NSControlStateValueOn)});
@@ -768,10 +791,13 @@ static NSView *spacer(void) {
     NSMutableArray *groups = [NSMutableArray array];
     turn[@"groups"] = groups;
     NSArray *providers = turn[@"providers"] ?: @[];
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"])
+        kinds = [kinds arrayByAddingObject:@"Internet Archive"];
     for (NSString *k in [providers arrayByAddingObjectsFromArray:kinds]) {
         NSMutableDictionary *group = [@{@"text":[NSString stringWithFormat:@"Searching %@…",k]} mutableCopy];
         [groups addObject:group];
-        NSDictionary *data = [providers containsObject:k] ?
+        NSDictionary *data = [k isEqual:@"Internet Archive"] ? @{@"action":@"archiveSearch",@"plan":plan} :
+            [providers containsObject:k] ?
             @{@"action":@"providerSearch", @"provider":k, @"plan":plan} :
             @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":tab.matches ?: @[]};
         [tab.lookups addOperationWithBlock:^{
@@ -857,7 +883,9 @@ static NSView *spacer(void) {
     NSTextField *sub = label(detail,12,NSFontWeightRegular);
     sub.textColor = NSColor.secondaryLabelColor;
     NSStackView *line = stack(@[image,resultLabels(title,sub)],NO,9);
-    if (data[@"track"]) {
+    if (data[@"archive"]) {
+        [line addArrangedSubview:[self button:@"Torrent…" action:@selector(archiveTorrent:) data:data[@"archive"]]];
+    } else if (data[@"track"]) {
         [line addArrangedSubview:[self button:@"Play" action:@selector(playRow:) data:data]];
     } else if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
@@ -881,7 +909,7 @@ static NSView *spacer(void) {
 - (void)external:(AMButton *)sender {
     NSURL *url = [NSURL URLWithString:sender.payload];
     if ([url.scheme isEqual:@"https"] && [@[@"www.imdb.com",@"openlibrary.org",@"www.tvmaze.com",
-         @"en.wikipedia.org",@"www.justwatch.com"] containsObject:url.host])
+         @"en.wikipedia.org",@"www.justwatch.com",@"archive.org"] containsObject:url.host])
         [NSWorkspace.sharedWorkspace openURL:url];
 }
 - (void)toggle:(AMButton *)sender {
@@ -1105,6 +1133,7 @@ static NSView *spacer(void) {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 - (void)windowWillClose:(NSNotification *)note { [self stop:nil]; [NSApp terminate:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    if (_torrentTimer) [self stopTorrent:nil];
     [self saveChats];
     [self stop:nil];
     [_reader remember];
