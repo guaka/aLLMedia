@@ -58,23 +58,40 @@ const RUNNER: &str = include_str!("../scripts/infer.sh");
 )))]
 const RUNNER: &str = "";
 
-fn root() -> std::path::PathBuf {
+fn resources() -> Option<std::path::PathBuf> {
     #[cfg(all(target_os = "macos", feature = "mac-app"))]
-    return std::env::current_exe()
-        .expect("application location")
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("Resources");
-    #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    {
+        let exe = std::env::current_exe().ok()?;
+        let contents = exe.parent()?.parent()?;
+        if contents.ends_with("Contents") && contents.join("Info.plist").is_file() {
+            return Some(contents.join("Resources"));
+        }
+    }
+    None
 }
+
+fn root() -> std::path::PathBuf {
+    resources().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+}
+
 fn runtime() -> std::path::PathBuf {
-    #[cfg(all(target_os = "macos", feature = "mac-app"))]
-    return root().parent().unwrap().join("Helpers");
-    #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
+    if let Some(resources) = resources() {
+        return resources.with_file_name("Helpers");
+    }
     root().join(".local/llama")
+}
+
+pub fn setup_if_missing() {
+    if resources().is_some() || RUNNER.is_empty()
+        || std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some()
+        || (root().join(".local/model").is_file() && runtime().join("llama-completion").is_file()) {
+        return;
+    }
+    eprintln!("Setting up local Qwen3 0.6B and llama.cpp (about 415 MB)…");
+    let result = Command::new("/bin/sh").arg("scripts/setup.sh").current_dir(root()).status();
+    if !matches!(result, Ok(status) if status.success()) {
+        eprintln!("Qwen setup failed. Keyword search is available. Restart to retry.");
+    }
 }
 pub fn ready() -> bool {
     if std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {

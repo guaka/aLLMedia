@@ -176,6 +176,7 @@ fn handle(
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    media_finder::setup_if_missing();
     #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
     let library = Library::load(std::env::args().skip(1).collect())?;
     #[cfg(all(target_os = "macos", feature = "mac-app"))]
