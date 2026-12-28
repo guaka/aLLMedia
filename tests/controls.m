@@ -116,6 +116,8 @@ int main(void) {
         [NSApplication sharedApplication];
         checkSettings();
         checkResultRows();
+        checkSavedResults();
+        checkRestoredSearch();
         checkChatRecovery();
         AMApp *app = [AMApp new];
         [app menus];
