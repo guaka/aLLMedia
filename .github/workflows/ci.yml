@@ -68,14 +68,25 @@ jobs:
           image='system-images;android-35;default;x86_64'
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$tools/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.2.12479018' emulator "$image"
+          # Keep avdmanager and the emulator on the same device registry.
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd -n allmedia -k "$image" -d pixel_6
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Assemble and test
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          "$ANDROID_HOME/emulator/emulator" -avd allmedia -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect &
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -list-avds | grep -Fx allmedia
+          adb start-server
+          "$emulator" -avd allmedia -no-window -no-audio -no-snapshot -no-boot-anim -gpu software &
+          emulator_pid=$!
           trap 'adb emu kill || true' EXIT
           ./gradlew assembleDebug
+          kill -0 "$emulator_pid"
           timeout 240 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
           ./gradlew connectedDebugAndroidTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
