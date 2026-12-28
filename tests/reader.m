@@ -64,15 +64,15 @@ static void checkNavigation(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        assert(argc == 4);
+        assert(argc == 5);
         epub = [NSData dataWithContentsOfFile:@(argv[1])];
         NSArray *chapters = AMChapters(epub);
         assert(chapters.count == 2);
         NSArray *lines = [chapters[0][@"blocks"] valueForKey:@"text"];
-        NSArray *expected = @[@"Introduction",@"Before the paragraph.",@"Hello!",@"After it.",@"One\nTwo"];
-        assert([lines isEqual:expected]);
-        assert([chapters[1][@"label"] isEqual:@"Chapter Two"]);
-        for (int i=2; i<argc; i++) {
+        NSData *data = [NSData dataWithContentsOfFile:@(argv[4])];
+        NSArray *expected = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        assert([[lines arrayByAddingObject:chapters[1][@"label"]] isEqual:expected]);
+        for (int i=2; i<4; i++) {
             NSData *invalid = [NSData dataWithContentsOfFile:@(argv[i])];
             assert(invalid && !AMChapters(invalid));
         }
