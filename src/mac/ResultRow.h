@@ -2,6 +2,7 @@ static NSImageView *resultIcon(NSDictionary *data) {
     NSString *source = data[@"source"] ?: @"";
     NSString *kind = data[@"kind"] ?: @"";
     NSDictionary *sources = @{
+        @"Internet Archive": @[@"building.columns.fill", NSColor.secondaryLabelColor],
         @"YouTube": @[@"play.rectangle.fill", NSColor.systemRedColor],
         @"IMDb": @[@"film.fill", NSColor.systemYellowColor],
         @"Wikipedia": @[@"w.square", NSColor.labelColor],

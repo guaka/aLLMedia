@@ -1,5 +1,9 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod books;
+#[cfg(unix)]
+mod archive;
+#[cfg(unix)]
+mod torrents;
 mod catalogs;
 mod imdb;
 #[cfg(unix)]
@@ -8,6 +12,9 @@ mod saved;
 use media_finder::storage;
 #[cfg(unix)]
 mod desktop;
+#[cfg(all(test, unix))]
+#[path = "../tests/desktop/session.rs"]
+mod session;
 #[cfg(target_os = "macos")]
 mod mac;
 
