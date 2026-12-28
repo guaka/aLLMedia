@@ -1,6 +1,9 @@
 package org.allmedia.mobile
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,13 +29,21 @@ fun Reader(active: File) {
             val lines = paragraphs.orEmpty()
             val initial = remember(active) { active.resumeAt().coerceIn(0, lines.lastIndex.toLong()).toInt() }
             val state = rememberLazyListState(initial)
+            var spoken by remember { mutableStateOf<Int?>(null) }
+            if (Kokoro.available) {
+                SpeechControls(Kokoro, lines, state.firstVisibleItemIndex) { spoken = it }
+                LaunchedEffect(spoken) { spoken?.let { state.scrollToItem(it) } }
+            }
             LaunchedEffect(active, state) {
-                snapshotFlow { state.firstVisibleItemIndex }.collect { index ->
+                snapshotFlow { spoken ?: state.firstVisibleItemIndex }.collect { index ->
                     withContext(Dispatchers.IO) { active.checkpoint(index.toLong()) }
                 }
             }
             LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(lines) { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                itemsIndexed(lines) { i, line ->
+                    val color = if (spoken == i) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                    Text(line, Modifier.background(color), style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
     }

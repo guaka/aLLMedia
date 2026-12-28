@@ -21,7 +21,7 @@ aLLMedia is a native Mac app for books, films, TV series and music. Rust handles
 | Book discovery | Open Library and eligible Project Gutenberg EPUB downloads | Unavailable |
 | Film and TV discovery | IMDb, Wikipedia fallback, TVmaze and JustWatch links | Unavailable |
 
-These are compiled into the apps. There is no runtime plugin installer or BitTorrent client.
+These are compiled into the apps. [Optional plugins](plugins/README.md) add offline Kokoro EPUB speech and a phone assistant. There is no runtime code installer or BitTorrent client.
 
 ## Run on macOS
 

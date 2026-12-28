@@ -163,6 +163,9 @@ pub fn route(message: &str, previous: Option<&Plan>, only_local: bool) -> Option
         let lower = text.to_lowercase().replace('’', "'");
         let s = lower.trim_end_matches(['.', '?', '!']);
         let s = s.strip_suffix(" please").unwrap_or(s);
+        if matches!(s, "help plugins" | "help tts" | "help kokoro" | "plugin help") {
+            return Some(json!({"answer":crate::guide::desktop()}));
+        }
         if matches!(s, "help" | "commands" | "what can you do" | "how do i use this") {
             return Some(json!({"answer":"Search for a title or artist, ask for a recommendation, or add files. Try “Find the movie Dune”, “the book instead”, “play the second one” or “pause”. Use local: to skip online catalogs."}));
         }

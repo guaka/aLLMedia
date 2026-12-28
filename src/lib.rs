@@ -1,4 +1,5 @@
 mod inference;
+pub mod guide;
 mod models;
 pub mod storage;
 use models::Model;

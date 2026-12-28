@@ -21,13 +21,33 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     sourceSets["androidTest"].assets.srcDir("../../build/fixtures")
+    if (providers.gradleProperty("assistant").isPresent) {
+        sourceSets["main"].jniLibs.srcDir("../../../.local/assistant")
+    }
+    if (providers.gradleProperty("kokoro").isPresent) {
+        sourceSets["main"].jniLibs.srcDir("../../../.local/speech/android")
+    }
 }
 
 val readerFixtures by tasks.registering(Exec::class) {
     commandLine("python3", "../../../scripts/reader_fixtures.py", "../../build/fixtures")
 }
 val rustCore by tasks.registering(Exec::class) {
+    if (providers.gradleProperty("assistant").isPresent) environment("AM_ASSISTANT", "1")
+    if (providers.gradleProperty("kokoro").isPresent) environment("AM_KOKORO", "1")
     commandLine("sh", "../build-core.sh")
+}
+if (providers.gradleProperty("assistant").isPresent) {
+    val modelPlugin by tasks.registering(Exec::class) {
+        commandLine("python3", "../../../plugins/assistant/build.py", "android")
+    }
+    tasks.named("preBuild") { dependsOn(modelPlugin) }
+}
+if (providers.gradleProperty("kokoro").isPresent) {
+    val speechPlugin by tasks.registering(Exec::class) {
+        commandLine("python3", "../../../plugins/speech/prepare.py", "android")
+    }
+    tasks.named("preBuild") { dependsOn(speechPlugin) }
 }
 tasks.named("preBuild") { dependsOn(rustCore) }
 tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach { dependsOn(readerFixtures) }
