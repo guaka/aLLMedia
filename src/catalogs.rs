@@ -6,15 +6,22 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 
 pub(crate) fn get(url: &str, limit: u64, seconds: u8) -> Option<Vec<u8>> {
-    #[cfg(not(test))]
-    let mut client = Command::new("/usr/bin/curl");
     #[cfg(test)]
-    let mut client = {
-        // Fixed public endpoints must never be contacted by the unit suite.
+    if !LIVE_ARCHIVE.get() || !url.starts_with("https://archive.org/") {
         let mut cmd = Command::new("/bin/sh");
         cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/desktop/catalog.sh"));
-        cmd
-    };
+        return fetch(cmd, url, limit, seconds);
+    }
+    fetch(Command::new("/usr/bin/curl"), url, limit, seconds)
+}
+
+#[cfg(test)]
+thread_local! {
+    // Only the opt-in metadata check can contact Archive, on its own test thread.
+    pub(crate) static LIVE_ARCHIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn fetch(mut client: Command, url: &str, limit: u64, seconds: u8) -> Option<Vec<u8>> {
     let mut child = client
         .args(["-q", "--proto", "=https", "--max-time", &seconds.to_string(),
             "--max-filesize", &limit.to_string(), "--fail", "--silent", "--url", url])

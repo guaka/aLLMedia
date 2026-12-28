@@ -96,12 +96,16 @@ pub fn setup_runtime() -> bool {
     if !enabled() || resources().is_some() {
         return false;
     }
+    install_runtime(&root()) && available()
+}
+
+fn install_runtime(checkout: &std::path::Path) -> bool {
     let result = Command::new("/bin/sh")
         .arg("scripts/setup.sh")
         .arg("--runtime-only")
-        .current_dir(root())
+        .current_dir(checkout)
         .status();
-    result.is_ok_and(|s| s.success()) && available()
+    result.is_ok_and(|s| s.success())
 }
 
 pub fn available() -> bool {
@@ -209,6 +213,18 @@ mod tests {
         assert_eq!(root(), checkout);
         assert_eq!(runtime(), checkout.join(".local/llama"));
         assert!(checkout.join("scripts/setup.sh").is_file());
+    }
+
+    #[test]
+    fn setup_requests_runtime_only_and_propagates_errors() {
+        let checkout = tempfile::tempdir().unwrap();
+        let scripts = checkout.path().join("scripts");
+        std::fs::create_dir(&scripts).unwrap();
+        let setup = scripts.join("setup.sh");
+        std::fs::write(&setup, "test \"$#\" = 1 && test \"$1\" = --runtime-only").unwrap();
+        assert!(install_runtime(checkout.path()));
+        std::fs::write(&setup, "exit 1").unwrap();
+        assert!(!install_runtime(checkout.path()));
     }
 
     #[test]

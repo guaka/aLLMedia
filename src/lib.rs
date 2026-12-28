@@ -457,6 +457,17 @@ impl Library {
 mod tests {
     use super::*;
     #[test]
+    fn scan_respects_entry_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        let path = dir.path().join("library");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("song.wav"), []).unwrap();
+        let error = super::scan(&db, &path, "any", 1, &mut 0).unwrap_err();
+        assert!(error.to_string().contains("50,000"));
+    }
+
+    #[test]
     fn prompts_without_model() {
         let db = catalog();
         db.execute_batch(

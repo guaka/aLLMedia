@@ -27,3 +27,8 @@ mac-app = []
 # Keep app code debuggable while checking large local model files at launch.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Keep the executable linked with the AppKit test driver out of release builds.
+[profile.e2e]
+inherits = "dev"
+debug = 0

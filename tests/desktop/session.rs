@@ -60,6 +60,7 @@ fn isolated_session() {
     let provider_file = storage::data_root().unwrap().join("providers.json");
     fs::remove_file(&provider_file).unwrap();
     fs::create_dir(&provider_file).unwrap();
+    crate::providers::tests::check_failed_save();
     assert!(app
         .action(&json!({"action":"providerSettings","provider":"Plex"}))
         .is_none());
@@ -86,11 +87,39 @@ fn isolated_session() {
         "kind":"movie","term":"Red","private":false,"play":false}}))
         .unwrap();
     assert_eq!(follow["plan"]["term"], "Blue");
+    assert!(app.action(&json!({"action":"torrentRun"})).is_none());
+    assert!(app
+        .action(&json!({"action":"torrentPrepare","magnet":"magnet:bad"}))
+        .is_none());
+    assert!(app.action(&json!({"action":"torrentExternal"})).is_none());
+    assert!(app
+        .action(&json!({"action":"torrentStatus","stop":true}))
+        .is_some());
+    crate::torrents::tests::isolated_transfers();
+    let reopened = Desktop::new(Library::load(vec![]).unwrap());
+    let start = reopened.action(&json!({"action":"start"})).unwrap();
+    assert!(start["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["title"] == "example"));
     fs::write(
         std::path::PathBuf::from(env::var_os("HOME").unwrap()).join("completed"),
         [],
     )
     .unwrap();
+}
+
+#[test]
+#[ignore = "requires verified local model and OS sandbox"]
+fn desktop_model_reply() {
+    let app = Desktop::new(Library::load_for_desktop(vec![]).unwrap());
+    let restored = app.action(&json!({"action":"restoreModel"})).unwrap();
+    assert_eq!(restored["active"], "default");
+    let reply = app.action(&json!({"action":"reply","message":"Recommend a science fiction book and say why.","context":{}})).unwrap();
+    assert_eq!(reply["model"], true);
+    assert_eq!(reply["modelName"], restored["name"]);
+    assert!(reply["answer"].as_str().unwrap().len() > 12);
 }
 
 fn check_catalogs(app: &Desktop) {
