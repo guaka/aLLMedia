@@ -8,7 +8,7 @@ libc = "0.2"
 serde = {version="1", features=["derive"]}
 serde_json = "1"
 sha2 = "0.10"
-rusqlite = {version="0.32",features=["bundled"]}
+rusqlite = {version="0.41",features=["bundled"]}
 wait-timeout = "0.2"
 getrandom = { version = "0.2", features = ["std"] }
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls", "disable-upload"] }
@@ -19,6 +19,10 @@ reqwest = {version="0.13", default-features=false, features=["blocking","rustls"
 
 [build-dependencies]
 cc = "1"
+
+# Remove when librqbit-utp publishes a compatible release using ringbuf >=0.5.2.
+[patch.crates-io]
+librqbit-utp = { git = "https://github.com/ikatson/librqbit-utp", rev = "f119a999657d66fe2c2322613428241ce8a69f23" }
 
 [features]
 # Keep existing packaging commands working. macOS always uses AppKit.
