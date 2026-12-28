@@ -14,6 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  coverage:
+    if: github.event_name == 'pull_request'
+    name: Measure line coverage
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs:
+      percent: ${{ steps.report.outputs.percent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - id: report
+        run: python3 scripts/coverage.py
+
+  coverage-result:
+    needs: coverage
+    name: Line coverage ${{ needs.coverage.outputs.percent }}
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          COVERAGE: ${{ needs.coverage.outputs.percent }}
+        run: echo "Line coverage $COVERAGE" >> "$GITHUB_STEP_SUMMARY"
+
   linux:
     name: Rust core
     runs-on: ubuntu-24.04

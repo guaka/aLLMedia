@@ -1,6 +1,8 @@
 """Run the native text reader against generated EPUBs without opening a window."""
 from pathlib import Path
+import os
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -16,8 +18,8 @@ def book(path, text):
 
 
 with tempfile.TemporaryDirectory() as work:
-    exe = Path(work) / 'reader'
-    subprocess.run(['clang', '-fobjc-arc', '-fblocks', '-Isrc/mac', 'tests/reader.m', 'src/mac/Reader.m',
+    exe = Path(os.environ.get('COVERAGE_DIR', work)) / 'reader'
+    subprocess.run(['clang', *sys.argv[1:], '-fobjc-arc', '-fblocks', '-Isrc/mac', 'tests/reader.m', 'src/mac/Reader.m',
                     '-framework', 'AppKit', '-framework', 'Foundation', '-larchive', '-o', exe], check=True)
     paths = [Path(work) / (name + '.epub') for name in ('text', 'entity', 'large')]
     book(paths[0], '''<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Introduction</h1>
