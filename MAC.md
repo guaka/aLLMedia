@@ -7,7 +7,7 @@ Unzip `aLLMedia-0.1.3-macOS.zip` and open `aLLMedia.app`. The app includes the i
 ## Ask or search
 
 - Try “Find the movie Dune”, then “the book instead”. Expand earlier results to revisit them.
-- Try “Tell me about the first result” or “Recommend a science fiction book”. Qwen3 0.6B runs locally on Apple Silicon when the sandbox is available. Intel Macs use keyword search and basic replies. Check the model status at the top of the window. Model answers can be wrong.
+- Try “Tell me about the first result” or “Recommend a science fiction book”. On Apple silicon, use **Settings…** (⌘,) to download or switch [local text models](README.md#local-models). Select keyword search to turn off inference. Intel Macs use keyword search and basic replies. Check the active model at the top of the window. Model answers can be wrong.
 - Select **Local only** or type `local: Dune` to search only this device. Use `search: Help` to treat a word like “Help” as a title. Title searches normally send terms to online catalogs. The app keeps up to 30 turns in memory. **New Chat** clears that history.
 
 Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.

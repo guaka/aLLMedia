@@ -12,7 +12,20 @@ Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xco
 cargo run --locked --release
 ```
 
-You can also double-click **Start aLLMedia.command**. The executable keeps its original development name, `media-finder`. On Apple Silicon, a source build downloads and verifies Qwen and llama.cpp on first launch (about 415 MB). The packaged app includes them. Intel Macs use keyword search. For keyword mode without model setup, run `MEDIA_FINDER_KEYWORDS_ONLY=1 cargo run --locked --release`.
+You can also double-click **Start aLLMedia.command**. The executable keeps its original development name, `media-finder`. A clean source build starts in keyword mode. The packaged app includes Qwen3 and llama.cpp. Intel Macs use keyword search. To disable model installation and inference, run `MEDIA_FINDER_KEYWORDS_ONLY=1 cargo run --locked --release`.
+
+### Local models
+
+On Apple silicon, open **Settings…** (⌘,) and select **Download & Use**. You can switch back to keyword search, reuse an installed model or remove an inactive download. The app remembers your choice. All models use an 8,192-token window for text, including the instructions, recent context and reply. The app sends only short excerpts of the conversation and results to the model. Image and audio input are unsupported.
+
+| Model | Download | Source |
+|---|---:|---|
+| Qwen3 0.6B | 397 MB | [Unsloth](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) |
+| LFM 2.5 350M | 229 MB | [Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF) |
+| Qwen3.5 0.8B | 533 MB | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) |
+| LFM3 1.7B | 982 MB | [Mungert](https://huggingface.co/Mungert/LFM3-1.7B-GGUF) |
+
+Model downloads come from Hugging Face and live in `~/Library/Application Support/aLLMedia/Models/`. A source build also fetches the pinned llama.cpp runtime from GitHub if missing. The packaged model stays in the app bundle.
 
 ## Try it
 
