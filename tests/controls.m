@@ -86,6 +86,7 @@ static void checkSettings(void) {
     for (NSInteger filter = 1; filter <= 2; filter++) {
         NSSegmentedControl *tabs = (NSSegmentedControl *)findView(panel.contentView,NSSegmentedControl.class);
         assert(tabs.segmentCount == 3 && tabs.action == @selector(filterModels:));
+        assert(!tabs.hiddenOrHasHiddenAncestor && tabs.frame.size.width >= 540 && tabs.frame.size.height >= 20);
         tabs.selectedSegment = filter;
         [app filterModels:tabs];
         NSScrollView *scroll = (NSScrollView *)findView(panel.contentView,NSScrollView.class);

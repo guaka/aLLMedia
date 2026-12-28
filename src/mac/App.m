@@ -415,9 +415,10 @@ static NSView *spacer(void) {
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(filterModels:)];
     filters.selectedSegment = _modelFilter;
     [filters setAccessibilityLabel:@"Filter local models"];
-    NSStackView *top = stack(@[label(@"Local models",21,NSFontWeightSemibold),spacer(),filters],NO,12);
-    NSStackView *headingStack = stack(@[top,subtitle],YES,6);
-    [top.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
+    filters.segmentDistribution = NSSegmentDistributionFillEqually;
+    filters.controlSize = NSControlSizeLarge;
+    NSStackView *headingStack = stack(@[label(@"Local models",21,NSFontWeightSemibold),subtitle,filters],YES,8);
+    [filters.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
     [body addSubview:headingStack];
     NSScrollView *list = [NSScrollView new];
     _modelList = list;
