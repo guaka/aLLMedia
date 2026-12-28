@@ -125,7 +125,7 @@
   function stop() {
     player?.pause();
     player = null;
-    if (playing?.src.startsWith("blob:")) URL.revokeObjectURL(playing.src);
+    if (playing?.src?.startsWith("blob:")) URL.revokeObjectURL(playing.src);
     playing = null;
   }
   function play(item) {
@@ -341,6 +341,13 @@
       turn.answer = playing
         ? (player?.paused ? "Paused — " : "Playing — ") + playing.title
         : "Nothing is playing.";
+      return;
+    }
+    if (
+      playing?.kind === "youtube" &&
+      ["pause", "resume", "continue", "play"].includes(action)
+    ) {
+      turn.answer = "Use the controls in the YouTube player.";
       return;
     }
     if (action === "pause") {
@@ -633,49 +640,78 @@
   {/if}
 {/snippet}
 {#snippet trackResult(hit, local)}
-  <div class="track-result">
-    <button
-      class="track-play"
-      disabled={!local}
-      aria-label={"Play " + hit.title}
-      title={local
-        ? "Play " + local.title
-        : "No matching track in your library"}
-      onclick={() => play(local)}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 5.5v13L19 12Z" fill="currentColor" />
-      </svg>
-    </button>
-    <div>
-      <b>{hit.title}</b>
-      <aside>{hit.detail}</aside>
-      {#if local}<aside>
-          {local.saved ? "Saved in aLLMedia" : local.title}
-        </aside>{/if}
+  {#if !local}
+    <div class="title-result">
+      <div>
+        <b>{hit.title}</b>
+        <aside>{hit.detail}</aside>
+      </div>
+      {#if !preview && /^[A-Za-z0-9_-]{11}$/.test(hit.video)}
+        <button
+          class="track-play"
+          aria-label={"Play " + hit.title + " on YouTube"}
+          title="Play here with YouTube"
+          onclick={() => {
+            stop();
+            error = "";
+            playing = {
+              kind: "youtube",
+              title: hit.title,
+              src:
+                "https://www.youtube-nocookie.com/embed/" +
+                hit.video +
+                "?autoplay=1&playsinline=1",
+            };
+          }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5.5v13L19 12Z" fill="currentColor" />
+          </svg>
+        </button>
+      {:else}<span>Title only</span>{/if}
     </div>
-    <button
-      class="track-download"
-      disabled={!local || local.saving}
-      aria-label={(local?.saved || preview
-        ? "Save a copy of "
-        : "Save to aLLMedia — ") + hit.title}
-      title={!local
-        ? "No matching track in your library"
-        : local.saving
+  {:else}
+    <div class="track-result">
+      <button
+        class="track-play"
+        aria-label={"Play " + hit.title}
+        title={"Play " + local.title}
+        onclick={() => play(local)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5.5v13L19 12Z" fill="currentColor" />
+        </svg>
+      </button>
+      <div>
+        <b>{hit.title}</b>
+        <aside>{hit.detail}</aside>
+        <aside>
+          {local.saved
+            ? "Saved in aLLMedia"
+            : "In your library · " + local.title}
+        </aside>
+      </div>
+      <button
+        class="track-download"
+        disabled={local.saving}
+        aria-label={(local.saved || preview
+          ? "Save a copy of "
+          : "Save to aLLMedia — ") + hit.title}
+        title={local.saving
           ? "Saving…"
           : local.saved || preview
             ? "Save a copy"
             : "Save to aLLMedia"}
-      onclick={() => (local.saved || preview ? save(local) : keep(local))}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
-        />
-      </svg>
-    </button>
-  </div>
+        onclick={() => (local.saved || preview ? save(local) : keep(local))}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+          />
+        </svg>
+      </button>
+    </div>
+  {/if}
 {/snippet}
 {#snippet localRow(item)}
   <article>
@@ -772,9 +808,6 @@
                 {:else if !group.items.length}<p>
                     No results for “{turn.plan.term}”.
                   </p>{/if}
-                {#if group.kind === "music" && group.items.length}<aside>
-                    Play and save are available for tracks in your library.
-                  </aside>{/if}
                 {#each group.items.slice(0, turn.groups.length === 1 || group.expanded ? 10 : 3) as hit}
                   <div class="hit">
                     {#if group.kind === "music"}
@@ -883,7 +916,15 @@
       <b>{playing.title}</b><button onclick={stop}>Close player</button>
     </div>
     {#key playing.src}
-      {#if playing.kind === "music"}<audio
+      {#if playing.kind === "youtube"}
+        <iframe
+          title={playing.title}
+          src={playing.src}
+          referrerpolicy="strict-origin"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowfullscreen
+        ></iframe>
+      {:else if playing.kind === "music"}<audio
           src={playing.src}
           controls
           {@attach playNow}
@@ -948,6 +989,17 @@
   .reply {
     white-space: pre-wrap;
     line-height: 1.55;
+  }
+  .title-result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .title-result span {
+    flex: none;
+    color: #596761;
+    font-size: 13px;
   }
   .track-result {
     display: grid;
@@ -1039,6 +1091,24 @@
     margin: 0 0 20px auto;
     width: fit-content;
     max-width: 85%;
+  }
+  iframe {
+    display: block;
+    width: 100%;
+    height: clamp(200px, 36vh, 460px);
+    border: 0;
+    background: #111;
+  }
+  .title-result .track-play {
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: #c51b24;
+    color: white;
   }
   .composer {
     overflow-wrap: anywhere;

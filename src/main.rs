@@ -255,7 +255,7 @@ fn respond(mut req: Request, host: &str, token: &str, library: &std::sync::Mutex
         None => (400, "text/plain", vec![]),
     };
     let mut resp = Response::from_data(data).with_status_code(status);
-    for (name,value) in [("Content-Type",mime),("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),("Content-Security-Policy","default-src 'none'; media-src 'self' blob:; frame-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://pipedapi.ducks.party https://openlibrary.org https://api.tvmaze.com https://en.wikipedia.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")]{
+    for (name,value) in [("Content-Type",mime),("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),("Content-Security-Policy","default-src 'none'; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com; script-src 'self'; style-src 'self'; connect-src 'self' https://pipedapi.ducks.party https://openlibrary.org https://api.tvmaze.com https://en.wikipedia.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")]{
  resp.add_header(Header::from_bytes(name,value).unwrap());
  }
     let _ = req.respond(resp);

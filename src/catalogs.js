@@ -75,6 +75,7 @@ export function link(dest) {
 export async function lookup(kind, term, signal) {
   if (kind === "music")
     return (await titles(term, signal)).map((v) => ({
+      video: v.video,
       title: v.title,
       detail: v.author,
       dest: null,
