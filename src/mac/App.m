@@ -95,6 +95,7 @@ static NSView *spacer(void) {
 @implementation AMApp {
     AMWindow *_window;
     NSPanel *_settings;
+    NSTabView *_settingsTabs;
     AMConnection *_plexConnection, *_assistantConnection;
     NSScrollView *_modelList;
     NSInteger _modelFilter;
@@ -404,11 +405,45 @@ static NSView *spacer(void) {
     [self renderSettings];
 }
 
+- (void)setupSettingsTabs {
+    _settingsTabs = [[NSTabView alloc] initWithFrame:_settings.contentView.bounds];
+    _settingsTabs.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [_settings.contentView addSubview:_settingsTabs];
+    _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
+    _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
+    for (NSString *name in @[@"Models", @"Plex", @"Music Assistant"]) {
+        NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
+        item.label = name;
+        item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
+        [_settingsTabs addTabViewItem:item];
+        if ([name isEqual:@"Models"]) continue;
+        BOOL plex = [name isEqual:@"Plex"];
+        AMConnection *connection = plex ? _plexConnection : _assistantConnection;
+        NSTextField *hint = [NSTextField wrappingLabelWithString:plex ?
+            @"Search your Plex music library and play tracks on this Mac. Sign in through your browser or enter a server address and token manually." :
+            @"Search your Music Assistant library and choose a player for each track. Connect to discover nearby servers or enter a server address and access token."];
+        NSTextField *notice = [NSTextField wrappingLabelWithString:
+            @"Tokens are stored in an owner-only plain-text file on this Mac. Use HTTPS on untrusted networks. Local only skips this service during searches."];
+        notice.font = [NSFont systemFontOfSize:12];
+        notice.textColor = NSColor.secondaryLabelColor;
+        NSStackView *page = stack(@[connection.view,hint,notice],YES,16);
+        [item.view addSubview:page];
+        for (NSView *row in page.arrangedSubviews) [row.widthAnchor constraintEqualToAnchor:page.widthAnchor].active = YES;
+        [NSLayoutConstraint activateConstraints:@[
+            [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
+            [page.leadingAnchor constraintEqualToAnchor:item.view.leadingAnchor constant:24],
+            [page.trailingAnchor constraintEqualToAnchor:item.view.trailingAnchor constant:-24]
+        ]];
+    }
+    [_settingsTabs selectTabViewItemAtIndex:0];
+}
+
 - (void)renderSettings {
     if (!_settings) return;
+    if (!_settingsTabs) [self setupSettingsTabs];
     NSPoint offset = _modelList ? _modelList.contentView.bounds.origin : NSZeroPoint;
-    NSView *body = [NSView new];
-    _settings.contentView = body;
+    NSView *body = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
+    [_settingsTabs tabViewItemAtIndex:0].view = body;
     BOOL enabled = [_modelState[@"enabled"] boolValue];
     NSString *current = _modelState[@"active"];
     NSTextField *subtitle = label(@"Text only  ·  8,192-token context  ·  Runs on this Mac",13,NSFontWeightRegular);
@@ -418,16 +453,8 @@ static NSView *spacer(void) {
     filters.selectedSegment = _modelFilter;
     [filters setAccessibilityLabel:@"Filter local models"];
     NSStackView *top = stack(@[label(@"Local models",21,NSFontWeightSemibold),spacer(),filters],NO,12);
-    if (!_plexConnection) {
-        _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
-        _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
-    }
-    NSTextField *notice = label(@"Tokens are saved in an owner-only plain-text file on this Mac.",12,NSFontWeightRegular);
-    notice.textColor = NSColor.secondaryLabelColor;
-    NSStackView *headingStack = stack(@[_plexConnection.view,_assistantConnection.view,notice,top,subtitle],YES,6);
-    [headingStack setCustomSpacing:16 afterView:notice];
-    for (NSView *row in @[_plexConnection.view,_assistantConnection.view,top])
-        [row.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
+    NSStackView *headingStack = stack(@[top,subtitle],YES,8);
+    [top.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
     [body addSubview:headingStack];
     NSScrollView *list = [NSScrollView new];
     _modelList = list;

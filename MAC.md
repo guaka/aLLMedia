@@ -17,7 +17,7 @@ Movie results can include a year and cast from IMDb, with Wikipedia as a fallbac
 
 ## Connect music services
 
-Open **aLLMedia → Settings…** (⌘,). Choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. For **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
+Open **aLLMedia → Settings…** (⌘,). The three tabs are **Models**, **Plex** and **Music Assistant**. In **Plex**, choose **Sign in to Plex…**, approve access in your browser and choose your Plex server. In **Music Assistant**, click **Connect…**, choose a server under **Nearby** and sign in. **Use Token…** offers the same picker and accepts a token from your Music Assistant profile.
 
 Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
 

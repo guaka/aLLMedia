@@ -114,8 +114,10 @@ static void checkSettings(void) {
     assert([[app valueForKey:@"modelTask"] containsString:@"50%"]);
     assert([[app valueForKey:@"modelTask"] containsString:@"491.0 / 982.0 MB"]);
     for (NSInteger filter = 1; filter <= 2; filter++) {
-        NSSegmentedControl *tabs = (NSSegmentedControl *)findView(panel.contentView,NSSegmentedControl.class);
+        NSTabView *sections = [app valueForKey:@"settingsTabs"];
+        NSSegmentedControl *tabs = (NSSegmentedControl *)findView(sections.selectedTabViewItem.view,NSSegmentedControl.class);
         assert(tabs.segmentCount == 3 && tabs.action == @selector(filterModels:));
+        assert(!tabs.hiddenOrHasHiddenAncestor && tabs.frame.size.width >= 160 && tabs.frame.size.height >= 20);
         tabs.selectedSegment = filter;
         [app filterModels:tabs];
         NSScrollView *scroll = (NSScrollView *)findView(panel.contentView,NSScrollView.class);
@@ -139,13 +141,24 @@ static void checkSettings(void) {
     assert(!findView(panel.contentView,NSProgressIndicator.class));
     AMConnection *plex = [app valueForKey:@"plexConnection"];
     AMConnection *assistant = [app valueForKey:@"assistantConnection"];
-    assert(plex.view.window == panel && assistant.view.window == panel);
+    NSTabView *sections = [app valueForKey:@"settingsTabs"];
+    assert(sections.numberOfTabViewItems == 3 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    [sections selectTabViewItemWithIdentifier:@"Plex"];
+    assert(plex.view.window == panel && assistant.view.window == nil);
     assert(![[plex valueForKey:@"remove"] isHidden] && [[assistant valueForKey:@"remove"] isHidden]);
     [plex busy:@"Checking…"];
+    [sections selectTabViewItemWithIdentifier:@"Music Assistant"];
+    [app renderSettings];
+    assert([sections.selectedTabViewItem.label isEqual:@"Music Assistant"]);
+    assert(assistant.view.window == panel && plex.view.window == nil);
+    [sections selectTabViewItemWithIdentifier:@"Plex"];
     assert(![[plex valueForKey:@"primary"] isEnabled]);
     [plex remove:nil];
     assert([[plex valueForKey:@"primary"] isEnabled]);
     assert([[[plex valueForKey:@"status"] stringValue] containsString:@"plex.example.org"]);
+    [sections selectTabViewItemWithIdentifier:@"Models"];
+    NSSegmentedControl *filters = (NSSegmentedControl *)findView(sections.selectedTabViewItem.view,NSSegmentedControl.class);
+    assert(filters.selectedSegment == 2);
     puts("PASS model download progress, verification, cleanup and music service settings");
 }
 
