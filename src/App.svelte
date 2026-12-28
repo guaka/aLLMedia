@@ -1184,13 +1184,12 @@
       sans-serif;
   }
   :global(main) {
-    max-width: 900px;
-    margin: auto;
-    padding: 0 5%;
+    width: 100%;
+    padding: 0 clamp(12px, 2vw, 32px);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    box-sizing: content-box;
+    box-sizing: border-box;
   }
   header,
   .options,
