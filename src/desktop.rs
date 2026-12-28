@@ -84,9 +84,13 @@ impl Desktop {
 
     fn reply(&self, data: &Value) -> Option<Value> {
         let q = data["message"].as_str()?;
-        let context: String = data["context"].to_string().chars().take(560).collect();
-        if let Some(text) = self.library.lock().ok()?.answer(q, &context) {
-            return Some(json!({"answer":text, "model":true}));
+        let mut context = data["context"].to_string();
+        let mut end = context.len().min(6400);
+        while !context.is_char_boundary(end) { end -= 1; }
+        context.truncate(end);
+        let library = self.library.lock().ok()?;
+        if let Some(text) = library.answer(q, &context) {
+            return Some(json!({"answer":text, "model":true,"modelName":library.model_name()}));
         }
         let first = &data["context"]["results"][0];
         let text = if matches!(q.to_lowercase().trim_matches(['!','.', '?']), "hi"|"hello"|"hey") {
@@ -104,7 +108,9 @@ impl Desktop {
         let plan = || serde_json::from_value::<Plan>(data["plan"].clone()).ok();
         let cap = || data["media"].as_str();
         match data["action"].as_str()? {
-            "model" => Some(json!({"model":Library::setup_model_if_missing(&self.library)})),
+            "modelProgress" => Library::model_progress(data["id"].as_str()?),
+            action @ ("model"|"useModel"|"downloadModel"|"removeModel") =>
+                Some(Library::models(&self.library,action,data["id"].as_str().unwrap_or_default())),
             "start" | "add" => {
                 let mut added = 0;
                 if data["action"] == "add" {

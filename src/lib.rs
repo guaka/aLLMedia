@@ -1,4 +1,7 @@
 mod inference;
+mod models;
+pub mod storage;
+use models::Model;
 pub mod conversation;
 use inference::{words, Kind, Search};
 use rusqlite::{params, Connection};
@@ -184,10 +187,10 @@ fn local_prompt(q: &str, filter: Kind) -> Search {
     }
 }
 
-fn search(db: &Connection, input: Query, ready: bool) -> Value {
+fn search(db: &Connection, input: Query, model: Option<&Model>) -> Value {
     let q = input.q.trim();
-    let attempted = ready && input.ai && !q.is_empty();
-    let suggested = if attempted { inference::infer(q) } else { None };
+    let attempted = model.is_some() && input.ai && !q.is_empty();
+    let suggested = if attempted { model.and_then(|m| inference::infer(m,q)) } else { None };
     let mut used = suggested.is_some();
     let mut plan = suggested.unwrap_or_else(|| Search {
         kind: input.kind,
@@ -212,7 +215,7 @@ fn search(db: &Connection, input: Query, ready: bool) -> Value {
 /// The in-memory catalog belongs to a single desktop session.
 pub struct Library {
     db: Connection,
-    ready: bool,
+    model: Option<&'static Model>,
 }
 impl Library {
     pub fn load(args: Vec<String>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -230,9 +233,7 @@ impl Library {
             }
             scan(&db, Path::new(root), kind, 24, &mut budget)?;
         }
-        let ready = inference::ready();
-
-        Ok(Self { db, ready })
+        Ok(Self { db, model: models::selected() })
     }
     pub fn add_paths(&mut self, paths: &[std::path::PathBuf], kind: &str) -> std::io::Result<usize> {
         let tx = self.db.transaction().map_err(std::io::Error::other)?;
@@ -247,24 +248,16 @@ impl Library {
         Ok(count)
     }
 
-    /// Install on a worker without holding the library mutex during downloads.
-    pub fn setup_model_if_missing(session: &std::sync::Mutex<Self>) -> bool {
-        if session.lock().unwrap().ready { return true; }
-        let installed = inference::setup();
-        session.lock().unwrap().ready = installed;
-        installed
-    }
-
     pub fn find(&self, plan: &conversation::Plan) -> Value {
         let kind = plan.filter();
-        let used = self.ready && !plan.term.is_empty();
-        let suggested = if used { inference::infer(&plan.term) } else { None };
+        let used = self.model.is_some() && !plan.term.is_empty();
+        let suggested = self.model.filter(|_| used).and_then(|m| inference::infer(m,&plan.term));
         if let Some(mut search) = suggested {
             if kind != Kind::Any { search.kind = kind; }
             let mut rows = results(&self.db, search.kind, &search.title);
             rows.retain(|row| plan.accepts(row["kind"].as_str().unwrap_or_default()));
             if !rows.is_empty() {
-                return json!({"items":rows,"used":true});
+                return json!({"items":rows,"used":true,"modelName":self.model_name()});
             }
         }
         let mut rows = if plan.kind == "screen" {
@@ -333,11 +326,7 @@ impl Library {
         Some((mime, file, size))
     }
     pub fn answer(&self, question: &str, context: &str) -> Option<String> {
-        if self.ready {
-            inference::reply(question, context)
-        } else {
-            None
-        }
+        inference::reply(self.model?, question, context)
     }
 
     pub fn add_audio(&mut self, path: &Path) -> Option<Value> {
@@ -433,7 +422,7 @@ impl Library {
         (kind == "music").then_some((file, name, size))
     }
     pub fn status(&self) -> Value {
-        json!({"model":self.ready,"native":cfg!(target_os="macos")})
+        json!({"model":self.model.is_some(),"native":cfg!(target_os="macos")})
     }
     pub fn query(&self, body: &str) -> Option<Value> {
         if body.len() > 1024 {
@@ -443,7 +432,7 @@ impl Library {
         if query.q.len() > 320 || query.q.chars().any(char::is_control) || query.q.contains("<|") {
             return None;
         }
-        Some(search(&self.db, query, self.ready))
+        Some(search(&self.db, query, self.model))
     }
 }
 #[cfg(test)]
@@ -471,7 +460,7 @@ mod tests {
                     kind: Kind::Any,
                     ai: true,
                 },
-                false,
+                None,
             );
             let rows = result["items"].as_array().unwrap();
             assert!(!rows.is_empty());

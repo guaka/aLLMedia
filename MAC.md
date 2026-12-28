@@ -6,9 +6,12 @@ Unzip `aLLMedia-0.1.3-macOS.zip` and open `aLLMedia.app`. The app includes the i
 
 ## Ask or search
 
+Click the gear in the footer or press ⌘, to open local model settings. Switch between **All**, **Installed** and **Available**. During a download the footer shows the percentage, and Settings shows the transferred and total MB. The app verifies the file before activating the model.
+
 - Try “Find the movie Dune”, then “the book instead”. Expand earlier results to revisit them.
-- Try “Tell me about the first result” or “Recommend a science fiction book”. Qwen3 0.6B runs locally on Apple Silicon when the sandbox is available. Intel Macs use keyword search and basic replies. Check the model status at the top of the window. Model answers can be wrong.
-- Select **Local only** or type `local: Dune` to search only this device. Use `search: Help` to treat a word like “Help” as a title. Title searches normally send terms to online catalogs. The app keeps up to 30 turns in memory. **New Chat** clears that history.
+- Try “Tell me about the first result” or “Recommend a science fiction book”. On Apple silicon, use **Settings…** (⌘,) to download or switch [local text models](README.md#local-models). Select keyword search to turn off inference. Intel Macs use keyword search and basic replies. Check the active model at the top of the window. Model answers can be wrong.
+- Select **Local only** or type `local: Dune` to search only this device. Use `search: Help` to treat a word like “Help” as a title. Title searches normally send terms to online catalogs.
+- **New Chat** (⌘T or ⌘N) opens another tab. Quit with ⌘Q to keep all open chats. ⌘W removes the selected chat. Drafts, result summaries and up to 30 turns per chat are saved as plain text in `~/Library/Application Support/aLLMedia/chats-v1.json`. Search again to refresh restored results.
 
 Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.
 
@@ -16,7 +19,7 @@ Movie results can include a year and cast from IMDb, with Wikipedia as a fallbac
 
 Choose **Add Files…** (⌘O) or drop files or folders onto the window. You can add more without clearing the conversation. These files stay available for the session. Use **Save to aLLMedia** on supported audio or video to keep a separate copy in the app after quitting. Saved files can be up to 16 GiB each and live under `~/Library/Application Support/aLLMedia/Media/`. Allow enough disk space for the copy. The app leaves the original in place and remembers where you stopped playing the saved copy.
 
-Choose **Play** or **Watch**, or type “play the second one”, “pause”, “resume”, “next” or “what’s playing?”. An artist name can start a matching local track. YouTube results marked **Title only** have no audio available. A matching track can be played from your library. Use **Save a Copy…** to export local audio to a new file. Online music listings stay inside the app. aLLMedia does not open YouTube or fetch music, movies or episodes. AVKit handles playback using your Mac’s codecs.
+Choose **Play** or **Watch**, or type “play the second one”, “pause”, “resume”, “next” or “what’s playing?”. Type `play yt <title>` to play a matching local track. YouTube results without a local match show metadata only. Use **Save a Copy…** to export local audio to a new file. AVKit handles playback using your Mac’s codecs.
 
 ## Read an EPUB
 

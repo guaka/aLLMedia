@@ -43,6 +43,12 @@ static NSView *spacer(void) {
 @implementation AMButton
 @end
 
+@interface AMModelList : NSView
+@end
+@implementation AMModelList
+- (BOOL)isFlipped { return YES; }
+@end
+
 @interface AMWindow : NSWindow <NSDraggingDestination>
 @property(nonatomic,copy) void (^addFiles)(NSArray *);
 @end
@@ -59,11 +65,43 @@ static NSView *spacer(void) {
 }
 @end
 
-@interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate>
+@interface AMSearchTab : NSObject
+@property(nonatomic,strong) NSMutableArray *turns, *remote;
+@property(nonatomic,strong) NSArray *matches;
+@property(nonatomic,strong) NSDictionary *plan;
+@property(nonatomic,strong) NSOperationQueue *lookups;
+@property(nonatomic,copy) NSString *draft;
+@property(nonatomic) NSPoint origin;
+@property(nonatomic) BOOL localOnly;
+@end
+@implementation AMSearchTab
+- (instancetype)init {
+    if ((self = [super init])) {
+        _turns = [NSMutableArray array];
+        _remote = [NSMutableArray array];
+        _lookups = [NSOperationQueue new];
+        _lookups.maxConcurrentOperationCount = 4;
+    }
+    return self;
+}
+@end
+
+#import "Chats.h"
+#import "ResultRow.h"
+@interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @end
 
 @implementation AMApp {
     AMWindow *_window;
+    NSPanel *_settings;
+    NSScrollView *_modelList;
+    NSInteger _modelFilter;
+    NSDictionary *_modelState;
+    NSString *_modelTask;
+    NSDictionary *_download;
+    NSTimer *_progressTimer;
+    NSProgressIndicator *_progressBar;
+    NSTextField *_progressText;
     NSTableView *_table;
     NSStackView *_empty, *_now;
     NSTextField *_editor, *_status, *_model, *_playingTitle;
@@ -71,12 +109,14 @@ static NSView *spacer(void) {
     AVPlayerView *_playerView;
     NSLayoutConstraint *_playerHeight;
     id _observer;
-    NSDictionary *_playing, *_plan;
-    NSArray *_library, *_matches;
-    NSMutableArray *_turns, *_rows, *_remote;
-    NSOperationQueue *_lookups;
+    NSDictionary *_playing;
+    NSArray *_library;
+    NSMutableArray *_rows;
+    NSMutableArray<AMSearchTab *> *_tabs;
+    AMSearchTab *_tab;
+    NSSegmentedControl *_strip;
     AMReader *_reader;
-    NSUInteger _generation, _selection, _load;
+    NSUInteger _selection, _load;
 }
 
 - (AMButton *)button:(NSString *)name action:(SEL)action data:(id)data {
@@ -90,6 +130,31 @@ static NSView *spacer(void) {
     return b;
 }
 
+- (NSButton *)sendButton {
+    NSButton *send = [self button:@"" action:@selector(send:) data:nil];
+    send.image = [NSImage imageWithSystemSymbolName:@"arrow.up" accessibilityDescription:@"Send"];
+    send.imagePosition = NSImageOnly;
+    send.controlSize = NSControlSizeLarge;
+    send.bezelColor = NSColor.controlAccentColor;
+    send.contentTintColor = NSColor.whiteColor;
+    send.toolTip = @"Send (Return)";
+    [send setAccessibilityLabel:@"Send"];
+    [send.widthAnchor constraintEqualToConstant:40].active = YES;
+    return send;
+}
+
+- (NSButton *)settingsButton {
+    NSButton *gear = [self button:@"" action:@selector(settings:) data:nil];
+    gear.image = [NSImage imageWithSystemSymbolName:@"gearshape" accessibilityDescription:@"Settings"];
+    gear.imagePosition = NSImageOnly;
+    gear.bordered = NO;
+    gear.toolTip = @"Settings (⌘,)";
+    [gear setAccessibilityLabel:@"Settings"];
+    [gear.widthAnchor constraintEqualToConstant:28].active = YES;
+    [gear.heightAnchor constraintEqualToConstant:24].active = YES;
+    return gear;
+}
+
 - (void)menus {
     NSMenu *bar = [NSMenu new];
     NSMenu *app = [NSMenu new], *library = [[NSMenu alloc] initWithTitle:@"Library"];
@@ -100,10 +165,15 @@ static NSView *spacer(void) {
         item.submenu = menu;
     }
     [app addItemWithTitle:@"About aLLMedia" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [app addItemWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","].target = self;
     [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Hide aLLMedia" action:@selector(hide:) keyEquivalent:@"h"];
     [app addItemWithTitle:@"Quit aLLMedia" action:@selector(terminate:) keyEquivalent:@"q"];
-    [library addItemWithTitle:@"New Chat" action:@selector(reset:) keyEquivalent:@"n"].target = self;
+    [library addItemWithTitle:@"New Tab" action:@selector(newTab:) keyEquivalent:@"t"].target = self;
+    [library addItemWithTitle:@"Next Tab" action:@selector(cycleTab:) keyEquivalent:@"]"].target = self;
+    [library addItemWithTitle:@"Previous Tab" action:@selector(cycleTab:) keyEquivalent:@"["].target = self;
+    [library addItemWithTitle:@"New Chat" action:@selector(newTab:) keyEquivalent:@"n"].target = self;
+    [library addItemWithTitle:@"Clear Current Chat" action:@selector(reset:) keyEquivalent:@""].target = self;
     [library addItemWithTitle:@"Add Files or Folders…" action:@selector(choose:) keyEquivalent:@"o"].target = self;
     for (NSString *kind in @[@"book",@"movie",@"music",@"series"]) {
         NSMenuItem *item = [library addItemWithTitle:[NSString stringWithFormat:@"Add %@ Folder…",kind.capitalizedString]
@@ -111,7 +181,7 @@ static NSView *spacer(void) {
         item.representedObject = kind;
         item.target = self;
     }
-    [library addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
+    [library addItemWithTitle:@"Close Tab or Window" action:@selector(closeTab:) keyEquivalent:@"w"].target = self;
     [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
     [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
     [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
@@ -122,11 +192,10 @@ static NSView *spacer(void) {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    _turns = [NSMutableArray array];
+    _tabs = [NSMutableArray array];
+    _tab = restoreChats(readChats(),_tabs);
+    if (!_tab) { _tab = [AMSearchTab new]; [_tabs addObject:_tab]; }
     _rows = [NSMutableArray array];
-    _remote = [NSMutableArray array];
-    _lookups = [NSOperationQueue new];
-    _lookups.maxConcurrentOperationCount = 4;
     _library = @[];
     [self menus];
     _window = [[AMWindow alloc] initWithContentRect:NSMakeRect(0,0,940,690)
@@ -144,9 +213,29 @@ static NSView *spacer(void) {
 
     _model = label(@"Checking local model…",12,NSFontWeightMedium);
     _model.textColor = NSColor.secondaryLabelColor;
-    NSStackView *header = stack(@[_model,spacer(),
-        [self button:@"Add Files…" action:@selector(choose:) data:nil],
-        [self button:@"New Chat" action:@selector(reset:) data:nil]],NO,10);
+    [_model setContentCompressionResistancePriority:750 forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSScrollView *tabs = [NSScrollView new];
+    tabs.drawsBackground = NO;
+    tabs.translatesAutoresizingMaskIntoConstraints = NO;
+    _strip = [NSSegmentedControl new];
+    _strip.target = self;
+    _strip.action = @selector(selectTab:);
+    _strip.segmentStyle = NSSegmentStyleRounded;
+    _strip.controlSize = NSControlSizeLarge;
+    [_strip setAccessibilityLabel:@"Chats"];
+    tabs.documentView = _strip;
+    NSButton *plus = [self button:@"+ New Chat" action:@selector(newTab:) data:nil];
+    NSButton *close = [self button:@"×" action:@selector(closeTab:) data:nil];
+    plus.toolTip = @"New Chat (⌘T)";
+    close.toolTip = @"Close Current Tab (⌘W)";
+    [plus setAccessibilityLabel:@"New Chat"];
+    [close setAccessibilityLabel:@"Close Current Tab"];
+    NSStackView *tabBar = stack(@[label(@"Chats",13,NSFontWeightSemibold),tabs,close,plus,
+        [self button:@"Add Files…" action:@selector(choose:) data:nil]],NO,8);
+    [tabs.heightAnchor constraintEqualToConstant:36].active = YES;
+    [tabs.widthAnchor constraintGreaterThanOrEqualToConstant:160].active = YES;
+    [tabs setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSScrollView *scroll = [NSScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
@@ -171,9 +260,15 @@ static NSView *spacer(void) {
     [icon.widthAnchor constraintEqualToConstant:78].active = YES;
     [icon.heightAnchor constraintEqualToConstant:78].active = YES;
     NSTextField *hint = label(@"Search by title or artist, ask a question, or drop files here.",15,NSFontWeightRegular);
+    NSTextField *heading = label(@"What would you like to find?",25,NSFontWeightSemibold);
     hint.textColor = NSColor.secondaryLabelColor;
-    _empty = stack(@[icon,label(@"What would you like to find?",25,NSFontWeightSemibold),hint],YES,12);
+    _empty = stack(@[icon,heading,hint],YES,12);
     _empty.alignment = NSLayoutAttributeCenterX;
+    for (NSTextField *field in @[heading,hint]) {
+        field.alignment = NSTextAlignmentCenter;
+        [field.widthAnchor constraintEqualToAnchor:_empty.widthAnchor].active = YES;
+    }
+    [_empty.widthAnchor constraintEqualToConstant:560].active = YES;
 
     _editor = [NSTextField new];
     _editor.placeholderString = @"Search, ask a question, or control playback";
@@ -182,20 +277,20 @@ static NSView *spacer(void) {
     _editor.font = [NSFont systemFontOfSize:16];
     _editor.usesSingleLineMode = YES;
     _editor.target = self;
+    _editor.delegate = self;
+    _editor.stringValue = _tab.draft ?: @"";
     _editor.action = @selector(send:);
     _editor.cell.sendsActionOnEndEditing = NO;
     [_editor setAccessibilityLabel:@"Search library"];
     [_editor setContentHuggingPriority:100 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [_editor setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSButton *send = [self button:@"Send" action:@selector(send:) data:nil];
-    send.controlSize = NSControlSizeLarge;
-    send.bezelColor = NSColor.controlAccentColor;
-    NSStackView *composer = stack(@[_editor,send],NO,10);
+    NSStackView *composer = stack(@[_editor,[self sendButton]],NO,10);
     _private = [NSButton checkboxWithTitle:@"Local only" target:nil action:NULL];
+    _private.state = _tab.localOnly ? NSControlStateValueOn : NSControlStateValueOff;
     _private.toolTip = @"Skip online catalogs for new searches";
     _status = label(@"",12,NSFontWeightRegular);
     _status.textColor = NSColor.secondaryLabelColor;
-    NSStackView *footer = stack(@[_private,_status,spacer()],NO,16);
+    NSStackView *footer = stack(@[_private,_status,spacer(),_model,[self settingsButton]],NO,10);
 
     _playerView = [AVPlayerView new];
     _playerView.showsFullScreenToggleButton = YES;
@@ -209,29 +304,226 @@ static NSView *spacer(void) {
     _now.hidden = YES;
     NSStackView *bottom = stack(@[_now,composer,footer],YES,8);
     for (NSView *view in @[composer,footer]) [view.widthAnchor constraintEqualToAnchor:bottom.widthAnchor].active = YES;
-    for (NSView *v in @[header,scroll,_empty,bottom]) [root addSubview:v];
+    for (NSView *v in @[tabBar,scroll,_empty,bottom]) [root addSubview:v];
     [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:root.topAnchor constant:10],
-        [header.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:20],
-        [header.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-20],
-        [scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:10],
+        [tabBar.topAnchor constraintEqualToAnchor:root.topAnchor constant:10],
+        [tabBar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:20],
+        [tabBar.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-20],
+        [scroll.topAnchor constraintEqualToAnchor:tabBar.bottomAnchor constant:6],
         [scroll.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-14],
         [scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [_empty.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
         [_empty.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
-        [bottom.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
-        [bottom.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [bottom.leadingAnchor constraintEqualToAnchor:tabBar.leadingAnchor],
+        [bottom.trailingAnchor constraintEqualToAnchor:tabBar.trailingAnchor],
         [bottom.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-12]
     ]];
     [_window center];
     [_window makeKeyAndOrderFront:nil];
+    [self updateTabs];
+    [self render];
+    [_table scrollPoint:_tab.origin];
     [NSApp activateIgnoringOtherApps:YES];
     [self focus:nil];
     [self loadLibrary:@{@"action":@"start"}];
-    request(@{@"action":@"model"}, ^(NSDictionary *r){
-        self->_model.stringValue = [r[@"model"] boolValue] ? @"Local model · Qwen3 0.6B" : @"Keyword search";
+    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
+}
+
+- (void)settings:(id)sender {
+    if (!_settings) {
+        _settings = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,660,540)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+        _settings.title = @"Settings";
+        _settings.releasedWhenClosed = NO;
+        [_settings center];
+    }
+    [self renderSettings];
+    [_settings makeKeyAndOrderFront:nil];
+}
+
+- (void)updateModels:(NSDictionary *)data message:(NSString *)message {
+    if (_modelTask) return;
+    _modelTask = message;
+    if ([data[@"action"] isEqual:@"downloadModel"]) {
+        _download = data;
+        _progressTimer = [NSTimer timerWithTimeInterval:0.4 target:self selector:@selector(refreshProgress:)
+            userInfo:nil repeats:YES];
+        [NSRunLoop.mainRunLoop addTimer:_progressTimer forMode:NSRunLoopCommonModes];
+    }
+    [self renderSettings];
+    request(data, ^(NSDictionary *state) {
+        [self->_progressTimer invalidate];
+        self->_progressTimer = nil;
+        self->_download = nil;
+        self->_modelTask = nil;
+        self->_modelState = state ?: @{@"error":@"Unable to read model settings. Close and reopen the app."};
+        self->_model.stringValue = [state[@"active"] isEqual:@"off"] ? @"Keyword search" :
+            state[@"name"] ? [@"Local model · " stringByAppendingString:state[@"name"]] : @"Model unavailable";
+        [self renderSettings];
     });
+}
+
+- (void)showProgress:(NSDictionary *)progress {
+    double total = [progress[@"total"] doubleValue];
+    if (!_download || total <= 0) return;
+    double received = MIN(total, MAX(0, [progress[@"received"] doubleValue]));
+    // The part file disappears after verification and before activation.
+    double fraction = MAX(_progressBar.doubleValue, received / total);
+    _progressBar.doubleValue = fraction;
+    NSString *name = _download[@"name"];
+    if (fraction >= 1) {
+        _modelTask = [NSString stringWithFormat:@"Verifying %@…", name];
+    } else {
+        _modelTask = [NSString stringWithFormat:@"Downloading %@  ·  %d%%  ·  %.1f / %.1f MB",
+            name, (int)(fraction * 100), fraction * total / 1e6, total / 1e6];
+    }
+    _progressText.stringValue = _modelTask;
+    _model.stringValue = fraction >= 1 ? _modelTask :
+        [NSString stringWithFormat:@"%@ · %d%%",name,(int)(fraction * 100)];
+}
+
+- (void)refreshProgress:(NSTimer *)timer {
+    if (timer != _progressTimer || !_download) return;
+    [self showProgress:AMCall(@{@"action":@"modelProgress",@"id":_download[@"id"]})];
+}
+
+- (void)modelAction:(AMButton *)sender {
+    NSDictionary *data = sender.payload;
+    NSString *message = @"Updating local model…";
+    if ([data[@"action"] isEqual:@"downloadModel"])
+        message = [NSString stringWithFormat:@"Preparing download for %@…",data[@"name"]];
+    [self updateModels:data message:message];
+}
+
+- (void)filterModels:(NSSegmentedControl *)sender {
+    _modelFilter = sender.selectedSegment;
+    _modelList = nil;
+    [self renderSettings];
+}
+
+- (void)renderSettings {
+    if (!_settings) return;
+    NSPoint offset = _modelList ? _modelList.contentView.bounds.origin : NSZeroPoint;
+    NSView *body = [NSView new];
+    _settings.contentView = body;
+    BOOL enabled = [_modelState[@"enabled"] boolValue];
+    NSString *current = _modelState[@"active"];
+    NSTextField *subtitle = label(@"Text only  ·  8,192-token context  ·  Runs on this Mac",13,NSFontWeightRegular);
+    subtitle.textColor = NSColor.secondaryLabelColor;
+    NSSegmentedControl *filters = [NSSegmentedControl segmentedControlWithLabels:@[@"All",@"Installed",@"Available"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(filterModels:)];
+    filters.selectedSegment = _modelFilter;
+    [filters setAccessibilityLabel:@"Filter local models"];
+    NSStackView *top = stack(@[label(@"Local models",21,NSFontWeightSemibold),spacer(),filters],NO,12);
+    NSStackView *headingStack = stack(@[top,subtitle],YES,6);
+    [top.widthAnchor constraintEqualToAnchor:headingStack.widthAnchor].active = YES;
+    [body addSubview:headingStack];
+    NSScrollView *list = [NSScrollView new];
+    _modelList = list;
+    list.translatesAutoresizingMaskIntoConstraints = NO;
+    list.drawsBackground = NO;
+    list.hasVerticalScroller = YES;
+    [body addSubview:list];
+    AMModelList *document = [AMModelList new];
+    list.documentView = document;
+    NSStackView *column = stack(@[],YES,10);
+    [document addSubview:column];
+    [NSLayoutConstraint activateConstraints:@[
+        [headingStack.topAnchor constraintEqualToAnchor:body.topAnchor constant:20],
+        [headingStack.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:24],
+        [headingStack.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-24],
+        [list.topAnchor constraintEqualToAnchor:headingStack.bottomAnchor constant:12],
+        [list.leadingAnchor constraintEqualToAnchor:headingStack.leadingAnchor],
+        [list.trailingAnchor constraintEqualToAnchor:headingStack.trailingAnchor],
+        [column.topAnchor constraintEqualToAnchor:document.topAnchor],
+        [column.leadingAnchor constraintEqualToAnchor:document.leadingAnchor],
+        [column.trailingAnchor constraintEqualToAnchor:document.trailingAnchor constant:-14]
+    ]];
+    NSArray *options = [@[@{@"id":@"off",@"name":@"Keyword search",@"installed":@YES,
+        @"detail":@"Search by title or artist without a language model."}]
+        arrayByAddingObjectsFromArray:_modelState[@"models"] ?: @[]];
+    for (NSDictionary *option in options) {
+        NSString *key = option[@"id"], *name = option[@"name"];
+        BOOL active = [key isEqual:current], installed = [option[@"installed"] boolValue];
+        if ((_modelFilter == 1 && !installed) || (_modelFilter == 2 && installed)) continue;
+        NSBox *line = [NSBox new];
+        line.boxType = NSBoxSeparator;
+        [column addArrangedSubview:line];
+        [line.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
+        NSInteger mb = [option[@"mb"] integerValue];
+        NSString *size = mb >= 1000 ? [NSString stringWithFormat:@"%.2f GB",mb / 1000.0] :
+            [NSString stringWithFormat:@"%ld MB",(long)mb];
+        NSString *title = option[@"released"] ? [NSString stringWithFormat:@"%@  ·  %@  ·  Released %@",
+            name,size,option[@"released"]] : name;
+        NSTextField *heading = label(title,13,NSFontWeightSemibold);
+        NSTextField *detail = label(option[@"detail"],12,NSFontWeightRegular);
+        detail.textColor = NSColor.secondaryLabelColor;
+        NSStackView *info = resultLabels(heading,detail);
+        NSStackView *row = stack(@[info],NO,6);
+        if (active) {
+            NSTextField *badge = label(@"✓ Active",13,NSFontWeightMedium);
+            badge.textColor = NSColor.controlAccentColor;
+            [badge setContentHuggingPriority:800 forOrientation:NSLayoutConstraintOrientationHorizontal];
+            [badge setContentCompressionResistancePriority:800 forOrientation:NSLayoutConstraintOrientationHorizontal];
+            [row addArrangedSubview:badge];
+        } else {
+            if ([option[@"removable"] boolValue]) {
+                NSButton *remove = [self button:@"Remove" action:@selector(modelAction:)
+                    data:@{@"action":@"removeModel",@"id":key}];
+                remove.enabled = enabled && !_modelTask;
+                [row addArrangedSubview:remove];
+            }
+            NSButton *select = [self button:installed ? @"Use" : @"Download & Use" action:@selector(modelAction:)
+                data:@{@"action":installed ? @"useModel" : @"downloadModel",@"id":key,@"name":name}];
+            select.enabled = enabled && !_modelTask;
+            [row addArrangedSubview:select];
+        }
+        [column addArrangedSubview:row];
+        [row.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
+    }
+    if (!column.arrangedSubviews.count) {
+        [column addArrangedSubview:label(_modelTask ?: (_modelState[@"error"] ?: @"All models are installed."),13,NSFontWeightRegular)];
+    }
+    NSString *note = _modelTask ?: _modelState[@"error"] ?: (enabled ?
+        @"Models download from Hugging Face. First use may also fetch llama.cpp from GitHub." :
+        @"Local models require Apple silicon and keyword-only mode turned off.");
+    NSTextField *footer = [NSTextField wrappingLabelWithString:note];
+    _progressText = footer;
+    footer.font = [NSFont systemFontOfSize:12];
+    footer.textColor = _modelState[@"error"] && !_modelTask ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
+    footer.translatesAutoresizingMaskIntoConstraints = NO;
+    [body addSubview:footer];
+    NSView *belowList = footer;
+    if (_download) {
+        if (!_progressBar) {
+            _progressBar = [NSProgressIndicator new];
+            _progressBar.indeterminate = NO;
+            _progressBar.minValue = 0;
+            _progressBar.maxValue = 1;
+            _progressBar.translatesAutoresizingMaskIntoConstraints = NO;
+            [_progressBar setAccessibilityLabel:@"Model download progress"];
+        }
+        [body addSubview:_progressBar];
+        [NSLayoutConstraint activateConstraints:@[
+            [_progressBar.leadingAnchor constraintEqualToAnchor:list.leadingAnchor],
+            [_progressBar.trailingAnchor constraintEqualToAnchor:list.trailingAnchor],
+            [_progressBar.bottomAnchor constraintEqualToAnchor:footer.topAnchor constant:-6]
+        ]];
+        belowList = _progressBar;
+    } else {
+        _progressBar = nil;
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [footer.leadingAnchor constraintEqualToAnchor:list.leadingAnchor],
+        [footer.trailingAnchor constraintEqualToAnchor:list.trailingAnchor],
+        [footer.bottomAnchor constraintEqualToAnchor:body.bottomAnchor constant:-16],
+        [list.bottomAnchor constraintEqualToAnchor:belowList.topAnchor constant:-12]
+    ]];
+    [body layoutSubtreeIfNeeded];
+    [document setFrameSize:NSMakeSize(list.contentSize.width,column.fittingSize.height+12)];
+    [document layoutSubtreeIfNeeded];
+    [document scrollPoint:offset];
 }
 
 - (void)focus:(id)sender { [_window makeFirstResponder:_editor]; }
@@ -258,20 +550,91 @@ static NSView *spacer(void) {
         self->_library = result[@"items"];
         if ([data[@"action"] isEqual:@"add"]) {
             self->_status.stringValue = [NSString stringWithFormat:@"%@ new files added",result[@"added"]];
-            if (self->_plan) [self refreshMatches];
+            if (self->_tab.plan) [self refreshMatches];
         }
         [self render];
     });
 }
 
+- (void)saveChats {
+    _tab.draft = _editor.stringValue;
+    _tab.origin = _table.visibleRect.origin;
+    _tab.localOnly = _private.state == NSControlStateValueOn;
+    if (!writeChats(chatSnapshot(_tabs,_tab))) _status.stringValue = @"Could not save chats.";
+}
+- (void)scheduleSave {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveChats) object:nil];
+    [self performSelector:@selector(saveChats) withObject:nil afterDelay:0.6];
+}
+- (void)controlTextDidChange:(NSNotification *)note { [self scheduleSave]; }
+
+- (void)updateTabs {
+    _strip.segmentCount = _tabs.count;
+    for (NSUInteger i = 0; i < _tabs.count; i++) {
+        AMSearchTab *tab = _tabs[i];
+        NSString *title = tab.plan[@"term"] ?: tab.turns.firstObject[@"message"] ?:
+            [NSString stringWithFormat:@"Chat %lu",(unsigned long)i+1];
+        [_strip setLabel:title forSegment:i];
+        [_strip setToolTip:title forSegment:i];
+        [_strip setWidth:152 forSegment:i];
+    }
+    _strip.selectedSegment = [_tabs indexOfObjectIdenticalTo:_tab];
+    [_strip setFrameSize:NSMakeSize(160 * _tabs.count,36)];
+    CGFloat width = _strip.frame.size.width / _tabs.count;
+    [_strip scrollRectToVisible:NSMakeRect(width * _strip.selectedSegment,0,width,_strip.frame.size.height)];
+}
+
+- (void)activateTab:(AMSearchTab *)tab {
+    if (tab == _tab) return;
+    _tab.draft = _editor.stringValue;
+    _tab.origin = _table.visibleRect.origin;
+    _tab.localOnly = _private.state == NSControlStateValueOn;
+    [_window makeFirstResponder:nil];
+    _tab = tab;
+    _editor.stringValue = tab.draft ?: @"";
+    _private.state = tab.localOnly ? NSControlStateValueOn : NSControlStateValueOff;
+    _status.stringValue = @"";
+    [self updateTabs];
+    [self render];
+    [_table scrollPoint:tab.origin];
+    [self focus:nil];
+}
+
+- (void)newTab:(id)sender {
+    AMSearchTab *tab = [AMSearchTab new];
+    tab.localOnly = _private.state == NSControlStateValueOn;
+    [_tabs addObject:tab];
+    [self activateTab:tab];
+}
+
+- (void)selectTab:(NSSegmentedControl *)sender {
+    if (sender.selectedSegment >= 0) [self activateTab:_tabs[sender.selectedSegment]];
+}
+
+- (void)cycleTab:(NSMenuItem *)sender {
+    NSUInteger step = [sender.keyEquivalent isEqual:@"["] ? _tabs.count - 1 : 1;
+    [self activateTab:_tabs[([_tabs indexOfObjectIdenticalTo:_tab] + step) % _tabs.count]];
+}
+
+- (void)closeTab:(id)sender {
+    if (NSApp.keyWindow == _window && _tabs.count == 1) [self reset:nil];
+    if (NSApp.keyWindow != _window || _tabs.count == 1) {
+        [NSApp.keyWindow performClose:sender];
+        return;
+    }
+    NSUInteger index = [_tabs indexOfObjectIdenticalTo:_tab];
+    [_tab.lookups cancelAllOperations];
+    [_tabs removeObjectAtIndex:index];
+    [self activateTab:_tabs[MIN(index,_tabs.count-1)]];
+}
+
 - (void)reset:(id)sender {
-    ++_generation;
-    [_lookups cancelAllOperations];
-    [self stop:nil];
-    [_turns removeAllObjects];
-    [_remote removeAllObjects];
-    _plan = nil; _matches = nil;
+    [_tab.lookups cancelAllOperations];
+    [_tab.turns removeAllObjects];
+    [_tab.remote removeAllObjects];
+    _tab.plan = nil; _tab.matches = nil;
     _editor.stringValue = _status.stringValue = @"";
+    [self updateTabs];
     [self render];
     [self focus:nil];
 }
@@ -279,14 +642,15 @@ static NSView *spacer(void) {
 - (void)send:(id)sender {
     NSString *message = [_editor.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!message.length) return;
-    NSDictionary *route = AMCall(@{@"action":@"route",@"message":message,@"plan":_plan ?: NSNull.null,
+    AMSearchTab *tab = _tab;
+    NSDictionary *route = AMCall(@{@"action":@"route",@"message":message,@"plan":tab.plan ?: NSNull.null,
                                     @"private":@(_private.state == NSControlStateValueOn)});
     if (!route) { _status.stringValue = @"Try a shorter, single-line request."; return; }
     _editor.stringValue = _status.stringValue = @"";
     [self focus:nil];
     NSMutableDictionary *turn = [@{@"message":message} mutableCopy];
-    [_turns addObject:turn];
-    if (_turns.count > 30) [_turns removeObjectAtIndex:0];
+    [tab.turns addObject:turn];
+    if (tab.turns.count > 30) [tab.turns removeObjectAtIndex:0];
     if (route[@"command"]) {
         turn[@"answer"] = [self control:route];
     } else if (route[@"answer"]) {
@@ -294,11 +658,11 @@ static NSView *spacer(void) {
     } else if (route[@"chat"]) {
         turn[@"answer"] = @"Thinking locally…";
         NSMutableArray *results = [NSMutableArray array], *recent = [NSMutableArray array];
-        for (NSDictionary *row in [(_matches ?: _library) arrayByAddingObjectsFromArray:_remote]) {
+        for (NSDictionary *row in [(tab.matches ?: _library) arrayByAddingObjectsFromArray:tab.remote]) {
             if (results.count == 6) break;
             [results addObject:@{@"title":row[@"title"],@"detail":row[@"detail"] ?: @""}];
         }
-        for (NSDictionary *row in _turns.reverseObjectEnumerator) {
+        for (NSDictionary *row in tab.turns.reverseObjectEnumerator) {
             if (row == turn) continue;
             [recent insertObject:@[row[@"message"],row[@"answer"] ?: @""] atIndex:0];
             if (recent.count == 3) break;
@@ -306,54 +670,55 @@ static NSView *spacer(void) {
         request(@{@"action":@"reply",@"message":message,@"context":@{@"results":results,@"recent":recent}},
             ^(NSDictionary *response) {
                 turn[@"answer"] = response[@"answer"] ?: @"Local reply unavailable.";
-                if ([response[@"model"] boolValue]) turn[@"note"] = @"Qwen3 0.6B · Local reply";
-                [self render];
+                if (response[@"modelName"]) turn[@"note"] = [response[@"modelName"] stringByAppendingString:@" · Local reply"];
+                if (self->_tab == tab) [self render];
             });
     } else {
-        for (NSMutableDictionary *past in _turns) if (past[@"plan"]) past[@"collapsed"] = @YES;
-        _plan = route[@"plan"];
-        turn[@"plan"] = _plan;
-        _matches = @[];
-        [_remote removeAllObjects];
-        [_lookups cancelAllOperations];
-        NSUInteger generation = ++_generation;
+        for (NSMutableDictionary *past in tab.turns) if (past[@"plan"]) past[@"collapsed"] = @YES;
+        tab.plan = route[@"plan"];
+        turn[@"plan"] = tab.plan;
+        tab.matches = @[];
+        [tab.remote removeAllObjects];
+        [tab.lookups cancelAllOperations];
         NSUInteger selection = _selection;
         [self find:turn completion:^{
-            if (generation != self->_generation) return;
-            if (turn[@"play"] && selection == self->_selection && self->_turns.lastObject == turn)
+            if (turn[@"plan"] != tab.plan || ![self->_tabs containsObject:tab]) return;
+            if (self->_tab == tab && turn[@"play"] && selection == self->_selection && tab.turns.lastObject == turn)
                 [self play:turn[@"play"]];
-            if (![turn[@"plan"][@"private"] boolValue]) [self fetchCatalogs:turn];
+            if (![turn[@"plan"][@"private"] boolValue]) [self fetchCatalogs:turn tab:tab];
         }];
     }
+    [self updateTabs];
     [self render];
     if (_rows.count) [_table scrollRowToVisible:_rows.count-1];
 }
 
 - (void)find:(NSMutableDictionary *)turn completion:(dispatch_block_t)complete {
+    AMSearchTab *tab = _tab;
     NSDictionary *plan = turn[@"plan"];
     turn[@"note"] = @"Checking your library…";
     request(@{@"action":@"search",@"plan":plan}, ^(NSDictionary *r){
         NSArray *items = r[@"items"] ?: @[];
-        if (self->_plan == plan) self->_matches = items;
+        if (tab.plan == plan) tab.matches = items;
         turn[@"items"] = items;
         turn[@"play"] = r[@"play"];
-        NSString *method = [r[@"used"] boolValue] ? @"Qwen3 0.6B" :
+        NSString *method = [r[@"used"] boolValue] ? (r[@"modelName"] ?: @"Local model") :
             [r[@"fallback"] boolValue] ? @"Keyword fallback" : @"Keyword search";
         turn[@"note"] = r ? [NSString stringWithFormat:@"%lu local %@ · %@%@", (unsigned long)items.count,
             items.count == 1 ? @"match" : @"matches", method, [plan[@"private"] boolValue] ? @" · Private" : @""]
             : @"Local search failed.";
-        [self render];
+        if (self->_tab == tab) [self render];
         if (complete) complete();
     });
 }
 
 - (void)refreshMatches {
-    for (NSMutableDictionary *turn in _turns.reverseObjectEnumerator) {
-        if (turn[@"plan"] == _plan) { [self find:turn completion:nil]; break; }
+    for (NSMutableDictionary *turn in _tab.turns.reverseObjectEnumerator) {
+        if (turn[@"plan"] == _tab.plan) { [self find:turn completion:nil]; break; }
     }
 }
 
-- (void)fetchCatalogs:(NSMutableDictionary *)turn {
+- (void)fetchCatalogs:(NSMutableDictionary *)turn tab:(AMSearchTab *)tab {
     NSDictionary *plan = turn[@"plan"];
     NSString *kind = plan[@"kind"];
     NSArray *kinds = [kind isEqual:@"any"] ? @[@"movie",@"series",@"book",@"music"] :
@@ -363,29 +728,30 @@ static NSView *spacer(void) {
     for (NSString *k in kinds) {
         NSMutableDictionary *group = [@{@"text":[NSString stringWithFormat:@"Searching %@…",k]} mutableCopy];
         [groups addObject:group];
-        NSDictionary *data = @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":_matches ?: @[]};
-        [_lookups addOperationWithBlock:^{
+        NSDictionary *data = @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":tab.matches ?: @[]};
+        [tab.lookups addOperationWithBlock:^{
             NSDictionary *r = AMCall(data);
             [NSOperationQueue.mainQueue addOperationWithBlock:^{
                 NSArray *items = r[@"items"] ?: @[];
                 group[@"text"] = r ? [NSString stringWithFormat:@"%@ · %lu results",r[@"source"],(unsigned long)items.count]
                     : [NSString stringWithFormat:@"%@ lookup unavailable",k.capitalizedString];
                 group[@"items"] = items;
-                if (self->_plan == plan) [self->_remote addObjectsFromArray:items];
-                [self render];
+                if (tab.plan == plan) [tab.remote addObjectsFromArray:items];
+                if (self->_tab == tab) [self render];
             }];
         }];
     }
-    [self render];
+    if (_tab == tab) [self render];
 }
 
 - (void)render {
+    [self scheduleSave];
     [_rows removeAllObjects];
-    if (!_turns.count && _library.count) {
+    if (!_tab.turns.count && _library.count) {
         [_rows addObject:@{@"text":@"Your library"}];
         [_rows addObjectsFromArray:_library];
     }
-    for (NSDictionary *turn in _turns) {
+    for (NSDictionary *turn in _tab.turns) {
         [_rows addObject:turn];
         if (turn[@"answer"]) [_rows addObject:@{@"answer":turn[@"answer"]}];
         if ([turn[@"collapsed"] boolValue]) continue;
@@ -437,22 +803,15 @@ static NSView *spacer(void) {
         return info;
     }
     NSDictionary *local = data[@"source"] ? data[@"local"] : data;
-    NSString *kind = data[@"kind"];
-    NSString *symbol = [kind isEqual:@"book"] ? @"book" : [kind isEqual:@"music"] ? @"music.note" :
-        [kind isEqual:@"series"] ? @"tv" : kind ? @"film" : @"globe";
-    NSImageView *image = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:kind]];
-    image.contentTintColor = NSColor.controlAccentColor;
-    [image.widthAnchor constraintEqualToConstant:28].active = YES;
+    NSImageView *image = resultIcon(data);
     NSString *detail = data[@"detail"] ?: @"";
     if (data[@"uid"]) detail = [detail stringByAppendingString:@" · Saved"];
-    if ([data[@"source"] isEqual:@"YouTube"]) detail = [detail stringByAppendingString:local ? @" · In your library" : @" · Title only"];
+    if ([data[@"source"] isEqual:@"YouTube"] && local) detail = [detail stringByAppendingString:@" · In your library"];
     NSTextField *title = label(data[@"title"],15,NSFontWeightMedium);
     title.toolTip = data[@"title"];
     NSTextField *sub = label(detail,12,NSFontWeightRegular);
     sub.textColor = NSColor.secondaryLabelColor;
-    NSStackView *labels = stack(@[title,sub],YES,3);
-    [labels setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSStackView *line = stack(@[image,labels,spacer()],NO,9);
+    NSStackView *line = stack(@[image,resultLabels(title,sub)],NO,9);
     if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
             [line addArrangedSubview:[self button:@"Read EPUB" action:@selector(read:) data:local]];
@@ -465,7 +824,7 @@ static NSView *spacer(void) {
         [line addArrangedSubview:[self button:@"Download EPUB" action:@selector(keep:) data:data]];
     }
     if (data[@"watch"]) [line addArrangedSubview:[self button:@"Where to Watch" action:@selector(external:) data:data[@"watch"]]];
-    if (data[@"url"]) [line addArrangedSubview:[self button:[data[@"source"] stringByAppendingString:@" ↗"]
+    if (data[@"url"] && ![data[@"source"] isEqual:@"YouTube"]) [line addArrangedSubview:[self button:[data[@"source"] stringByAppendingString:@" ↗"]
         action:@selector(external:) data:data[@"url"]]];
     return line;
 }
@@ -508,7 +867,7 @@ static NSView *spacer(void) {
         sender.enabled = YES;
         if (!saved) { self->_status.stringValue = @"Could not save this item."; return; }
         if (!book && [self->_playing[@"media"] isEqual:item[@"media"]]) self->_playing = saved;
-        for (NSMutableDictionary *turn in self->_turns) {
+        for (AMSearchTab *tab in self->_tabs) for (NSMutableDictionary *turn in tab.turns) {
             for (NSMutableDictionary *group in turn[@"groups"]) {
                 NSMutableArray *updated = [NSMutableArray array];
                 for (NSDictionary *row in group[@"items"]) {
@@ -523,7 +882,7 @@ static NSView *spacer(void) {
         }
         self->_status.stringValue = [saved[@"title"] stringByAppendingString:@" saved to aLLMedia."];
         [self loadLibrary:@{@"action":@"start"}];
-        if (self->_plan) [self refreshMatches];
+        if (self->_tab.plan) [self refreshMatches];
     });
 }
 
@@ -604,7 +963,7 @@ static NSView *spacer(void) {
             [player seekToTime:CMTimeMakeWithSeconds(pos,600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         __weak AMApp *weakSelf = self;
         self->_observer = [player addPeriodicTimeObserverForInterval:CMTimeMake(5,1) queue:dispatch_get_main_queue()
-            usingBlock:^(CMTime time){ [weakSelf record]; }];
+            usingBlock:^(CMTime __unused time){ [weakSelf record]; }];
         [player play];
     });
 }
@@ -625,8 +984,8 @@ static NSView *spacer(void) {
     }
     NSMutableArray *choices = [NSMutableArray array];
     NSInteger current = -1;
-    NSArray *source = _matches ?: _library;
-    if (music && ![@[@"music",@"any"] containsObject:_plan[@"kind"] ?: @""]) source = _library;
+    NSArray *source = _tab.matches ?: _library;
+    if (music && ![@[@"music",@"any"] containsObject:_tab.plan[@"kind"] ?: @""]) source = _library;
     for (NSDictionary *item in source) {
         if ([item[@"kind"] isEqual:@"book"] || !item[@"media"] || (music && ![item[@"kind"] isEqual:@"music"])) continue;
         if ([item[@"media"] isEqual:_playing[@"media"]]) current = choices.count;
@@ -647,9 +1006,10 @@ static NSView *spacer(void) {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 - (void)windowWillClose:(NSNotification *)note { [self stop:nil]; [NSApp terminate:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [self saveChats];
     [self stop:nil];
     [_reader remember];
-    [_lookups cancelAllOperations];
+    for (AMSearchTab *tab in _tabs) [tab.lookups cancelAllOperations];
 }
 @end
 

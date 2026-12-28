@@ -1,0 +1,181 @@
+#import "App.m"
+#include <assert.h>
+#include "chat-results.h"
+
+// Keep the control tests offline and independent of user storage.
+char *am_call(const char *input) { abort(); }
+void am_release(char *value) { abort(); }
+void am_read(const char *identifier, bool downloaded,
+             void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) { abort(); }
+
+static NSView *findView(NSView *view, Class type) {
+    if ([view isKindOfClass:type]) return view;
+    for (NSView *child in view.subviews) {
+        NSView *match = findView(child,type);
+        if (match) return match;
+    }
+    return nil;
+}
+
+static void checkSettings(void) {
+    AMApp *app = [AMApp new];
+    NSButton *gear = [app settingsButton];
+    assert(gear.image && !gear.title.length && gear.imagePosition == NSImageOnly);
+    assert([gear.accessibilityLabel isEqual:@"Settings"] && gear.action == @selector(settings:));
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,600,450)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    [app setValue:panel forKey:@"settings"];
+    NSMutableArray *models = [NSMutableArray array];
+    for (int i = 0; i < 16; i++) {
+        [models addObject:@{@"id":@(i).stringValue,@"name":[NSString stringWithFormat:@"Model %02d",i],
+            @"released":@"2026-01-02",@"mb":@100,@"detail":@"Offline fixture",
+            @"installed":@(i < 2),@"removable":@(i < 2)}];
+    }
+    for (NSNumber *enabled in @[@YES,@NO]) {
+        [app setValue:@{@"enabled":enabled,@"active":@"0",@"models":models} forKey:@"modelState"];
+        [app renderSettings];
+        [panel.contentView layoutSubtreeIfNeeded];
+        NSScrollView *scroll = (NSScrollView *)findView(panel.contentView,NSScrollView.class);
+        assert(scroll.hasVerticalScroller && scroll.contentSize.height > 0);
+        NSView *document = scroll.documentView;
+        assert(document.frame.size.height > scroll.contentSize.height);
+        if (!enabled.boolValue) assert(scroll.contentView.bounds.origin.y > 0);
+        [document scrollPoint:NSMakePoint(0,200)];
+        NSStackView *list = (NSStackView *)findView(document,NSStackView.class);
+        assert(list.orientation == NSUserInterfaceLayoutOrientationVertical);
+        NSUInteger count = 0;
+        for (NSStackView *row in list.arrangedSubviews) {
+            if (![row isKindOfClass:NSStackView.class]) continue;
+            assert(count <= models.count);
+            NSDictionary *model = count ? models[count-1] : nil;
+            count++;
+            NSStackView *info = (NSStackView *)row.arrangedSubviews.firstObject;
+            NSTextField *heading = (NSTextField *)info.arrangedSubviews.firstObject;
+            assert(heading.frame.size.width >= heading.intrinsicContentSize.width);
+            assert([heading.stringValue hasPrefix:model ? model[@"name"] : @"Keyword search"]);
+            if (model) assert([heading.stringValue containsString:@"Released 2026-01-02"]);
+            if ([model[@"id"] isEqual:@"0"]) {
+                NSTextField *badge = (NSTextField *)row.arrangedSubviews.lastObject;
+                assert(row.arrangedSubviews.count == 2 && [badge.stringValue containsString:@"Active"]);
+                continue;
+            }
+            BOOL installed = !model || [model[@"installed"] boolValue];
+            assert(row.arrangedSubviews.count == ([model[@"removable"] boolValue] ? 3 : 2));
+            for (NSUInteger j = 1; j < row.arrangedSubviews.count; j++) {
+                AMButton *button = (AMButton *)row.arrangedSubviews[j];
+                BOOL remove = j != row.arrangedSubviews.count-1;
+                assert(button.target == app && button.action == @selector(modelAction:));
+                assert(button.enabled == enabled.boolValue);
+                assert([button.payload[@"id"] isEqual:model ? model[@"id"] : @"off"]);
+                assert([button.payload[@"action"] isEqual:remove ? @"removeModel" : installed ? @"useModel" : @"downloadModel"]);
+                assert([button.title isEqual:remove ? @"Remove" : installed ? @"Use" : @"Download & Use"]);
+            }
+        }
+        assert(count == 17);
+        assert(NSMaxY(list.frame) <= NSHeight(document.frame));
+    }
+    [app setValue:@{@"name":@"LFM3 1.7B"} forKey:@"download"];
+    [app setValue:@"Preparing…" forKey:@"modelTask"];
+    [app renderSettings];
+    NSProgressIndicator *bar = (NSProgressIndicator *)findView(panel.contentView,NSProgressIndicator.class);
+    assert(bar && !bar.indeterminate && bar.doubleValue == 0);
+    [app showProgress:@{@"received":@491000000,@"total":@982000000}];
+    assert(bar.doubleValue == 0.5);
+    assert([[app valueForKey:@"modelTask"] containsString:@"50%"]);
+    assert([[app valueForKey:@"modelTask"] containsString:@"491.0 / 982.0 MB"]);
+    for (NSInteger filter = 1; filter <= 2; filter++) {
+        NSSegmentedControl *tabs = (NSSegmentedControl *)findView(panel.contentView,NSSegmentedControl.class);
+        assert(tabs.segmentCount == 3 && tabs.action == @selector(filterModels:));
+        tabs.selectedSegment = filter;
+        [app filterModels:tabs];
+        NSScrollView *scroll = (NSScrollView *)findView(panel.contentView,NSScrollView.class);
+        NSStackView *list = (NSStackView *)findView(scroll.documentView,NSStackView.class);
+        NSUInteger count = 0;
+        for (NSStackView *row in list.arrangedSubviews) {
+            if (![row isKindOfClass:NSStackView.class]) continue;
+            count++;
+            AMButton *action = (AMButton *)row.arrangedSubviews.lastObject;
+            if (filter == 2) assert([action.payload[@"action"] isEqual:@"downloadModel"]);
+        }
+        assert(count == (filter == 1 ? 3 : 14));
+        assert(findView(panel.contentView,NSProgressIndicator.class) == bar && bar.doubleValue == 0.5);
+    }
+    [app showProgress:@{@"received":@982000000,@"total":@982000000}];
+    [app showProgress:@{@"received":@0,@"total":@982000000}];
+    assert(bar.doubleValue == 1 && [[app valueForKey:@"modelTask"] hasPrefix:@"Verifying"]);
+    [app setValue:nil forKey:@"download"];
+    [app setValue:nil forKey:@"modelTask"];
+    [app renderSettings];
+    assert(!findView(panel.contentView,NSProgressIndicator.class));
+    puts("PASS model download progress, verification and cleanup");
+}
+
+int main(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        checkSettings();
+        checkResultRows();
+        checkChatRecovery();
+        AMApp *app = [AMApp new];
+        [app menus];
+        NSMenu *library = [NSApp.mainMenu itemAtIndex:1].submenu;
+        assert([library itemWithTitle:@"New Chat"].action == @selector(newTab:));
+        NSButton *send = [app sendButton];
+        assert(send.image && send.imagePosition == NSImageOnly && !send.title.length);
+        assert([send.accessibilityLabel isEqual:@"Send"]);
+        assert(send.target == app && send.action == @selector(send:));
+
+        AMSearchTab *first = [AMSearchTab new];
+        first.plan = @{@"term":@"Blue"};
+        first.matches = @[@"track"];
+        [first.turns addObject:@{@"message":@"Blue"}];
+        [first.remote addObject:@{@"title":@"Blue"}];
+        NSTextField *editor = [NSTextField new];
+        editor.stringValue = @"first draft";
+        NSSegmentedControl *strip = [NSSegmentedControl new];
+        [app setValue:editor forKey:@"editor"];
+        [app setValue:strip forKey:@"strip"];
+        [app setValue:first forKey:@"tab"];
+        [app setValue:[NSMutableArray arrayWithObject:first] forKey:@"tabs"];
+        [app setValue:@{@"title":@"Playing"} forKey:@"playing"];
+        [app newTab:nil];
+        AMSearchTab *second = [app valueForKey:@"tab"];
+        assert(second != first && second.lookups != first.lookups);
+        assert(!second.plan && !second.matches && !second.turns.count && !second.remote.count);
+        assert(!editor.stringValue.length && strip.selectedSegment == 1);
+        assert(strip.frame.size.width >= 304 && strip.frame.size.height > 0);
+        assert([[strip labelForSegment:1] isEqual:@"Chat 2"]);
+        assert([[strip labelForSegment:0] isEqual:@"Blue"]);
+        editor.stringValue = @"second draft";
+        strip.selectedSegment = 0;
+        [app selectTab:strip];
+        assert([editor.stringValue isEqual:@"first draft"]);
+        assert([second.draft isEqual:@"second draft"]);
+        [app reset:nil];
+        assert(!first.plan && !first.matches && !first.turns.count && !first.remote.count);
+        [app closeTab:nil];
+        assert(strip.segmentCount == 1 && [app valueForKey:@"tab"] == second);
+        assert([editor.stringValue isEqual:@"second draft"]);
+        assert([app valueForKey:@"playing"]);
+        [NSObject cancelPreviousPerformRequestsWithTarget:app];
+        NSArray *remaining = [app valueForKey:@"tabs"];
+        NSMutableArray *restored = [NSMutableArray array];
+        AMSearchTab *only = restoreChats(chatSnapshot(remaining,second),restored);
+        assert(restored.count == 1 && [only.draft isEqual:@"second draft"]);
+        only.localOnly = YES;
+        only.origin = NSMakePoint(0,123);
+        [only.turns addObject:@{@"message":@"play Blue",
+            @"plan":@{@"term":@"Blue",@"kind":@"music",@"private":@YES,@"play":@YES},
+            @"items":@[@{@"title":@"Blue",@"media":@"old-token"}],
+            @"groups":@[@{@"items":@[@{@"title":@"Result",@"url":@"https://example.org"}]}]}];
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:chatSnapshot(@[first,only],only) options:0 error:NULL];
+        NSMutableArray *reopened = [NSMutableArray array];
+        AMSearchTab *active = restoreChats([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL],reopened);
+        assert(reopened.count == 2 && active == reopened[1]);
+        assert(active.localOnly && active.origin.y == 123 && active.matches.count == 2);
+        assert([active.plan[@"term"] isEqual:@"Blue"] && ![active.plan[@"play"] boolValue]);
+        assert(!active.matches[0][@"media"] && !active.matches[1][@"url"]);
+        assert(!restoreChats(@{@"tabs":@[@"bad"]},[NSMutableArray array]));
+        puts("PASS Send icon, tabs, playback state, chat restoration and stale action removal");
+    }
+}
