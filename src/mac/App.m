@@ -330,7 +330,7 @@ static NSView *spacer(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self focus:nil];
     [self loadLibrary:@{@"action":@"start"}];
-    [self updateModels:@{@"action":@"model"} message:@"Checking local models…"];
+    [self updateModels:@{@"action":@"restoreModel"} message:@"Keyword search ready · Checking local model…"];
 }
 
 - (void)settings:(id)sender {

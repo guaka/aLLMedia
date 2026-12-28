@@ -219,6 +219,13 @@ pub struct Library {
 }
 impl Library {
     pub fn load(args: Vec<String>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let mut library = Self::load_for_desktop(args)?;
+        library.model = models::selected();
+        Ok(library)
+    }
+
+    /// AppKit requests model restoration on a worker after showing the window.
+    pub fn load_for_desktop(args: Vec<String>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let db = catalog();
 
         let mut budget = 50000;
@@ -233,7 +240,7 @@ impl Library {
             }
             scan(&db, Path::new(root), kind, 24, &mut budget)?;
         }
-        Ok(Self { db, model: models::selected() })
+        Ok(Self { db, model: None })
     }
     pub fn add_paths(&mut self, paths: &[std::path::PathBuf], kind: &str) -> std::io::Result<usize> {
         let tx = self.db.transaction().map_err(std::io::Error::other)?;
