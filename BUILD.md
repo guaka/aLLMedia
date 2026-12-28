@@ -1,6 +1,6 @@
 # Building aLLMedia for macOS
 
-Use macOS 12 or later, Rust 1.85+ with Cargo, and Xcode or the Command Line Tools. The build script compiles the Objective-C AppKit and AVKit sources using Clang. SQLite builds from the bundled Rust dependency. The desktop app needs no Node.js installation or web assets.
+Use macOS 12 or later, Rust 1.91+ with Cargo, and Xcode or the Command Line Tools. The build script compiles the Objective-C AppKit and AVKit sources using Clang. SQLite and the BitTorrent engine build from Rust dependencies. The desktop app needs no Node.js installation or web assets.
 
 ```sh
 export MACOSX_DEPLOYMENT_TARGET=12.0
@@ -17,10 +17,12 @@ sh scripts/ci.sh
 
 This runs the Rust tests in keyword mode. On macOS it also builds the app and runs a native EPUB extraction test with generated books and Python 3.9+. On Linux the Rust core and its tests remain available. The desktop window requires macOS.
 
+The transfer test uses two loopback peers and synthetic bytes with public discovery disabled. To check Internet Archive search and torrent metadata over HTTPS without starting a swarm, run `cargo test --locked --release live_archive_metadata -- --ignored`.
+
 After installing verified weights and the runtime, run the optional model check separately.
 
 ```sh
-cargo test --locked --release -- --ignored --nocapture
+cargo test --locked --release real_model -- --ignored --nocapture
 ```
 
 For manual checks, launch the app, add a folder with an EPUB and local audio or video, and run a **Local only** search. Confirm playback, pause, resume, saving a separate copy, chapter navigation and progress after a restart. Check online catalog links separately. Avoid sending personal filenames to providers.
