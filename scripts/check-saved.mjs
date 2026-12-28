@@ -15,8 +15,25 @@ try {
   page.setDefaultTimeout(7500);
   const errors = [];
   page.on("pageerror", (err) => errors.push(err));
-  page.on("request", (r) => {
-    if (r.url().startsWith("https:")) errors.push(r.url());
+  await page.route(/^https:/, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== "pipedapi.ducks.party" || url.pathname !== "/search") {
+      errors.push(url.href);
+      return route.abort();
+    }
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            type: "stream",
+            title: "Silence",
+            url: "/watch?v=123456789ab",
+            uploaderName: "Test artist",
+          },
+        ],
+      },
+      headers: { "access-control-allow-origin": "*" },
+    });
   });
   const launch = async () => {
     server = spawn("target/release/media-finder", [], {
@@ -80,12 +97,25 @@ try {
   });
   const row = (name) =>
     page.locator("article").filter({ hasText: name }).first();
-  for (const name of ["Silence.wav", "Test clip.webm"]) {
-    await row(name).getByText("Save to aLLMedia").click();
-    await page
-      .getByText(name + " saved to aLLMedia.", { exact: true })
-      .waitFor();
-  }
+  await row("Test clip.webm").getByText("Save to aLLMedia").click();
+  await page.getByText("Test clip.webm saved to aLLMedia.").waitFor();
+  const input = page.getByLabel("Search library");
+  await input.fill("music Silence");
+  await input.press("Enter");
+  const track = page.locator(".track-result");
+  await track.getByRole("button", { name: "Play Silence" }).click();
+  await page.waitForFunction(
+    () => document.querySelector("audio")?.currentTime > 0,
+  );
+  await page.getByText("Close player").click();
+  await track
+    .getByRole("button", { name: "Save to aLLMedia — Silence" })
+    .click();
+  await track.getByText("Saved in aLLMedia").waitFor();
+  const download = page.waitForEvent("download");
+  await track.getByRole("button", { name: "Save a copy of Silence" }).click();
+  assert.equal((await download).suggestedFilename(), "Silence.wav");
+  await page.getByText("New chat").click();
   await row("Silence.wav").getByText("▶ Play").click();
   await page.waitForFunction(
     () => document.querySelector("audio")?.currentTime > 0,

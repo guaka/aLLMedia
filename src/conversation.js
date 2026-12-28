@@ -61,7 +61,6 @@ export function localReply(text, items) {
   );
 }
 export function matchMedia(hit, items, kind = "music") {
-  if (hit.attached) return hit.attached;
   const clean = (s) =>
     s
       .toLowerCase()

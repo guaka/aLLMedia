@@ -5,6 +5,7 @@ import plistlib
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
@@ -69,7 +70,13 @@ with tempfile.TemporaryDirectory(dir=local) as work:
             path = helpers/name
             path.write_bytes(archive.extractfile(root+name).read())
             path.chmod(0o755)
-    subprocess.run([signer,'sign',str(app)],check=True)
+    if sys.platform == 'darwin' and 'RCODESIGN' not in os.environ:
+        # Sign nested code first so the outer seal covers its final signatures.
+        for path in [*helpers.iterdir(), app]:
+            subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(path)], check=True)
+        subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    else:
+        subprocess.run([signer,'sign',str(app)],check=True)
     from check_macho import verify_binary
     for binary in [exe, *helpers.iterdir()]:
         verify_binary(binary)

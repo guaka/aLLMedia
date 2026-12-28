@@ -19,7 +19,7 @@ On Linux x86-64 or Apple Silicon, run `sh scripts/setup.sh` before starting the 
 
 ## Package the Mac app
 
-The packager expects both macOS release binaries, the Apple Silicon llama.cpp archive, Qwen weights, Python 3.11 or later and `rcodesign` (tested with 0.29.0). The following commands target an Apple Silicon build host with Rust installed via rustup. The distributed binary was cross-compiled on Linux. Native macOS build and launch testing remain outstanding.
+The packager expects both macOS release binaries, the Apple Silicon llama.cpp archive, Qwen weights, and Python 3.11 or later. macOS uses the built-in `codesign` tool. Cross-builds use `rcodesign` (tested with 0.29.0). The following commands target an Apple Silicon build host with Rust installed via rustup. The original 0.1.3 release was cross-compiled on Linux. GitHub Actions builds on macOS. Interactive launch testing remains manual.
 
 ```sh
 npm ci
@@ -51,3 +51,21 @@ In a Git checkout, run `npm run build` then `python3 scripts/package-mac.py`. Op
 - `scripts/` holds tests, sandbox launchers, the model grammar, packaging tools, app icon and licenses for Qwen and fflate.
 
 Keep model weights, downloaded tools, generated bundles, dependencies and personal media outside Git. For future releases, tag the exact source commit used to build the app.
+
+## Pull request checks
+
+Use a dedicated branch and open a draft pull request against `main`. The CI workflow runs on pull requests and pushes to `main`. New pushes cancel older runs for the same PR. GitHub Actions uses read-only repository access. These checks do not publish releases.
+
+To reproduce the Linux job with Node 24 and Rust installed, run the following in a clean checkout.
+
+```sh
+npm ci
+npx --no-install playwright install --with-deps chromium
+npm run ci
+```
+
+Set `CHROMIUM` to an existing Chromium executable to skip the browser installation. The script builds the UI before Rust, runs the Rust tests and checks chat, catalog links, folder drops, reading, playback and persistence. It uses mocked catalogs and keyword mode to avoid model downloads. Follow the [README checks](README.md#checks) for real Qwen inference.
+
+The macOS job tests the native app feature, builds both architectures, downloads the pinned model and runtime, and signs the app ad hoc. It extracts the ZIP and checks the signature, both architectures, helper permissions and model bytes before uploading.
+
+To try a CI build, open **Actions → CI**, select a successful run, and download the **aLLMedia-macOS-…zip** artifact within three days. Extract it and open `aLLMedia.app`. The suffix identifies the tested commit, which can be a temporary merge commit for a PR. These builds are not notarized. macOS may block them. Test launch and playback manually before releasing.

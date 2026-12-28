@@ -2,6 +2,7 @@ import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
+const keywords = process.env.MEDIA_FINDER_KEYWORDS_ONLY === "1";
 const server = spawn("target/release/media-finder");
 let browser;
 try {
@@ -115,7 +116,13 @@ try {
     });
   });
   await page.goto(link);
-  await page.getByText("Local model · Qwen3 0.6B").waitFor();
+  await page
+    .getByText(
+      keywords
+        ? "Qwen3 0.6B unavailable · Keywords"
+        : "Local model · Qwen3 0.6B",
+    )
+    .waitFor();
   assert.equal(await page.getByRole("checkbox").count(), 0);
   const input = page.getByLabel("Search library");
   const send = async (q) => {
@@ -127,7 +134,11 @@ try {
   await input.press("Enter");
   await page.getByText("Example video").waitFor();
   assert.equal(await page.locator(".hit").count(), 1);
-  await page.getByText("Play local file…").waitFor();
+  assert.equal(
+    await page.locator(".track-result button:disabled svg").count(),
+    2,
+  );
+  assert.equal(await page.locator("input[type=file]").count(), 0);
   assert.equal(
     await page
       .getByRole("button", { name: /^(All media|Books|Movies|Music|Series)$/ })
@@ -141,6 +152,7 @@ try {
     await page.evaluate(() => window.openedURL),
     "https://www.imdb.com/title/tt1160419/",
   );
+  assert.equal(await page.getByText("Watch local file…").count(), 0);
   await page.getByText("Where to watch").click();
   assert.equal(
     await page.evaluate(() => window.openedURL),
@@ -165,7 +177,12 @@ try {
   await send("What can you do?");
   await page.locator(".reply").last().waitFor();
   await send("Recommend a science fiction book");
-  await page.getByText("Qwen3 0.6B · Local reply").waitFor({ timeout: 30000 });
+  if (keywords)
+    await page.getByText(/From the available results, try Dark/).waitFor();
+  else
+    await page
+      .getByText("Qwen3 0.6B · Local reply")
+      .waitFor({ timeout: 30000 });
   await send("local: Dune");
   await page
     .locator(".turn")
