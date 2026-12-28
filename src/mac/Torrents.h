@@ -27,10 +27,6 @@
     ]];
 }
 
-- (void)toggleArchive:(NSButton *)sender {
-    [NSUserDefaults.standardUserDefaults setBool:sender.state!=NSControlStateValueOn forKey:@"SkipArchive"];
-}
-
 - (void)showTorrents:(id)sender {
     if (!_torrentPage) {
         _torrentPage = [NSView new];

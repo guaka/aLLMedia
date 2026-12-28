@@ -83,7 +83,7 @@ To add a music service, implement `Provider` in `src/providers/` and register it
 
 ## Internet Archive and BitTorrent
 
-Online searches include Internet Archive items indexed with an Archive torrent and a Creative Commons or public domain label. Click **Internet Archive ↗** to check the source, attribution and rights, then **Torrent…** to review. Labels are uploader metadata, not proof of permission. Only download or redistribute files you have rights to use. Disable the catalog in **Settings → Search** or use **Local only**.
+Online searches include Internet Archive items indexed with an Archive torrent and a Creative Commons or public domain label. Click **Internet Archive ↗** to check the source, attribution and rights, then **Torrent…** to review. Labels are uploader metadata, not proof of permission. Only download or redistribute files you have rights to use. Disable the catalog in **Settings → Modules** or use **Local only**.
 
 Drop a single `.torrent` file, paste a magnet link in chat, or open **Library → Torrents**. Choose **Download in aLLMedia** or **Open in Default App**. No swarm is contacted during search or preview. Built-in transfers use peers, trackers and DHT, which can expose your IP and the torrent identifier. Uploading media requires selecting the sharing checkbox each time. External clients have their own upload rules.
 

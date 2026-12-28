@@ -35,6 +35,22 @@ static void exercise(BOOL reopened) {
     NSTextField *editor = [app valueForKey:@"editor"];
     assert([NSApp sendAction:NSSelectorFromString(@"settings:") to:app from:nil]);
     NSTabView *settings = [app valueForKey:@"settingsTabs"];
+    [settings selectTabViewItemWithIdentifier:@"Modules"];
+    NSStackView *page = (NSStackView *)settings.selectedTabViewItem.view.subviews.firstObject;
+    NSSwitch *youtube = nil;
+    for (NSView *row in page.arrangedSubviews) {
+        for (NSView *view in row.subviews)
+            if ([view.identifier isEqual:@"YouTube"]) youtube = (NSSwitch *)view;
+    }
+    assert(youtube && youtube.state == (reopened ? NSControlStateValueOff : NSControlStateValueOn));
+    if (reopened) {
+        NSString *home = NSProcessInfo.processInfo.environment[@"ALLMEDIA_E2E_HOME"];
+        [NSUserDefaults.standardUserDefaults removePersistentDomainForName:
+            [@"org.allmedia.e2e." stringByAppendingString:home.lastPathComponent]];
+    } else {
+        youtube.state = NSControlStateValueOff;
+        assert([youtube sendAction:youtube.action to:youtube.target]);
+    }
     [settings selectTabViewItemWithIdentifier:@"Search"];
     NSButton *privacy = button(settings.selectedTabViewItem.view,@"Local only");
     assert(window.visible && privacy && editor && table);

@@ -13,7 +13,9 @@ Click the gear in the footer or press ⌘, to open local model settings. Switch 
 - Use the footer gear → **Search → Local only** to keep new searches on this Mac across chats and restarts. On upgrade, the setting stays on if any saved chat used it. For one local search type `local: Dune`. Use `search: Help` to treat “Help” as a title. Title searches normally send terms to online catalogs.
 - **New Chat** (⌘T or ⌘N) opens another tab. Quit with ⌘Q to keep all open chats. ⌘W removes the selected chat. Drafts, result summaries and up to 30 turns per chat are saved as plain text in `~/Library/Application Support/aLLMedia/chats-v1.json`. Search again to refresh restored results.
 
-Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.
+Open **Settings → Modules** to choose which sources to search across all chats. Changes apply to new searches and persist across launches. Turning off Plex or Music Assistant keeps the saved connection and blocks new playback requests to that service. **Local only** pauses online searches without changing your switches.
+
+Movie results can include a year and cast from IMDb, with Wikipedia as a fallback. If only Wikipedia is enabled for movies, searches go there directly. Series use TVmaze, books use Open Library and music uses YouTube titles via Piped. Named links open the indicated sites in your browser. **Where to watch** searches JustWatch US.
 
 ## Connect music services
 
@@ -35,7 +37,7 @@ Try **Find the movie Big Buck Bunny**. Use **Internet Archive ↗** to review th
 
 **Library → Torrents** opens a tab next to your chats. You can also drop a `.torrent` file or paste a magnet link in chat. Choose the built-in downloader or your default torrent app. Sharing in aLLMedia starts only if you select the upload checkbox. External clients have their own sharing settings.
 
-Switch back to chat with ⌘W. An empty Torrents tab disappears when you leave it. During a transfer it stays available and shows progress. Leave the app running while downloading. The tab returns on launch if the library finds downloaded media. Use **Show in Finder** or search your local library. To disable Internet Archive searches, open **Settings → Search**.
+Switch back to chat with ⌘W. An empty Torrents tab disappears when you leave it. During a transfer it stays available and shows progress. Leave the app running while downloading. The tab returns on launch if the library finds downloaded media. Use **Show in Finder** or search your local library. To disable Internet Archive searches, open **Settings → Modules**.
 
 ## Add and play your files
 

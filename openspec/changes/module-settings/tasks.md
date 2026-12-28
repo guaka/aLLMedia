@@ -1,0 +1,3 @@
+- [x] 1.1 Add persistent switches and preserve the existing Archive preference.
+- [x] 1.2 Filter catalog lookups, provider searches, verification and playback.
+- [x] 1.3 Cover source selection and restart behavior in automated tests.
