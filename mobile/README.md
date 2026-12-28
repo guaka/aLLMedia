@@ -4,9 +4,23 @@ The Android and iOS clients import private copies of files selected in the syste
 
 ## Modules
 
-- `../src/media.rs`: portable classification, episode detection and search tokens shared with desktop.
-- `core`: Rust query handler, bounded EPUB text reader and separate C/JNI bindings. Run `cargo test --locked --manifest-path mobile/core/Cargo.toml` from the repository root.
-- `android/app` and `ios/App`: platform-specific storage, library interface, reader and playback modules. Android uses Media3 and grants a PDF viewer read access to a selected file. iOS uses AVKit and PDFKit.
+| Responsibility | Shared source | Android | iOS |
+|---|---|---|---|
+| Classification, episode detection and search tokens | `../src/media.rs` (also desktop) | | |
+| Categories, matching and dispatch | `core/src/lib.rs` | `MainActivity.kt` | `Library.swift` |
+| Native calls | `core/src/bridge.rs` | `Core.kt` (JNI) | `Core.swift`, `Core.h` (C) |
+| File import and private copies | | `Storage.kt` | `Storage.swift` |
+| Book text and presentation | `core/src/epub.rs` | `Reader.kt` | `Reader.swift` |
+| Resume positions | `core/src/progress.rs` | Reader and playback callbacks | Reader and player callbacks |
+| Playback | | `Playback.kt` (Media3 service) | `Player.swift` (AVKit) |
+
+`core` is one Rust crate. The native source files are grouped by responsibility within each app target. Android sources live under `android/app/src/main/java/org/allmedia/mobile/` and Swift sources under `ios/App/`. Android grants a PDF viewer temporary read access to the selected PDF. iOS uses PDFKit.
+
+Run `cargo test --locked --manifest-path mobile/core/Cargo.toml` from the repository root.
+
+### Resume behavior
+
+The shared core stores a paragraph index for EPUBs or a millisecond offset for audio and video in the private `.progress` directory. Reopening an item restores its position. Finishing playback or deleting a copy clears the checkpoint. Replaced files and unreadable checkpoints start at the beginning. Positions stay on the device. PDF position depends on the viewer.
 
 The reader supports unencrypted UTF-8 XHTML EPUBs up to 64 MiB with at most 2 MiB per XML document and 12 MiB of XML total. Images and styling are omitted. Playback depends on device codecs. Leaving the player stops playback; switching apps allows background audio.
 
@@ -37,4 +51,6 @@ Choose an installed simulator. Re-run `sh build-core.sh` after Rust or fixture c
 
 ## Test coverage
 
-`scripts/reader_fixtures.py` generates the same valid, entity-bearing and oversized books and expected paragraphs for the Mac native reader, Android Compose tests and iOS XCUITests. Both mobile suites seed files in app storage and exercise library filtering, search, removal and opening books. Android additionally imports a generated WAV via a content URI, checks duplicate handling and verifies playback advances. System picker interaction, physical device playback, background audio and PDF viewer handoff need manual checks.
+`scripts/reader_fixtures.py` generates the same valid, entity-bearing and oversized books and expected paragraphs for the Mac native reader, Android Compose tests and iOS XCUITests. Both mobile suites seed files in app storage and exercise library filtering, search, removal, opening books and resuming a longer book. Android additionally imports a generated WAV via a content URI, checks duplicate handling, resumes audio and checks that completion clears progress. System picker interaction, physical device playback, background audio and PDF viewer handoff need manual checks.
+
+The repository CI workflow runs the mobile Rust tests on Linux and separate Android emulator and iPhone simulator jobs. The jobs collect a debug APK and Android test results, plus the simulator app and Xcode test results. The simulator app cannot be installed on a physical iPhone.

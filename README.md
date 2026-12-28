@@ -8,6 +8,21 @@ Feature requirements live in [OpenSpec](openspec/README.md). Contributors can us
 
 aLLMedia is a native Mac app for books, films, TV series and music. Rust handles library indexing, chat commands, online catalogs, local inference and saved media. AppKit draws the window and EPUB reader. AVKit plays files from your Mac. Everything runs in one desktop app without a web view or local HTTP server.
 
+## Built-in integrations
+
+| Capability | Mac | Android and iOS |
+|---|---|---|
+| Local files | Library folders and dropped files | Private copies from the system picker |
+| EPUB | Native reader with progress | Shared Rust text reader with progress |
+| PDF | Native reader | Android viewer handoff, iOS PDFKit |
+| Plex | Music search and streaming | Unavailable |
+| Music Assistant | Music search and remote queues, including configured services such as Spotify | Unavailable |
+| YouTube via Piped | Music title metadata only | Unavailable |
+| Book discovery | Open Library and eligible Project Gutenberg EPUB downloads | Unavailable |
+| Film and TV discovery | IMDb, Wikipedia fallback, TVmaze and JustWatch links | Unavailable |
+
+These are compiled into the apps. There is no runtime plugin installer or BitTorrent client.
+
 ## Run on macOS
 
 Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xcode Command Line Tools and Rust 1.85+.
