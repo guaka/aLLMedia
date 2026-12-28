@@ -49,6 +49,46 @@ static void checkResultRows(void) {
     puts("PASS source icons, accessibility and wide/narrow result rows");
 }
 
+static void checkSavedResults(void) {
+    NSMutableArray *rows = [NSMutableArray arrayWithObjects:NSNull.null, @{@"title":@42},
+        @{@"title":@"First", @"detail":@42, @"source":NSNull.null, @"media":@"old"}, nil];
+    for (int i = 1; i <= 140; i++) [rows addObject:@{@"title":@(i).stringValue}];
+    NSArray *results = chatResults(rows);
+    assert(results.count == 140);
+    assert([results.firstObject isEqual:@{@"title":@"First"}]);
+    assert([results.lastObject[@"title"] isEqual:@"139"]);
+    assert(!chatResults(@"invalid").count);
+    puts("PASS saved result limit counts only valid titles and skips malformed metadata");
+}
+
+static void checkRestoredSearch(void) {
+    AMSearchTab *tab = [AMSearchTab new];
+    [tab.turns addObjectsFromArray:@[
+        @{@"message":@"Old", @"plan":@{@"term":@"Old", @"kind":@"book"},
+          @"items":@[@{@"title":@"Old result"}]},
+        @{@"message":@"New", @"plan":@{@"term":@"New", @"kind":@"music", @"private":@NO, @"play":@YES},
+          @"items":@[@{@"title":@"Local", @"detail":@"Album", @"media":@"token"}],
+          @"groups":@[@{@"items":@[@{@"title":@"Online", @"source":@"YouTube",
+              @"url":@"https://invalid.example", @"local":@{@"media":@"token"}}]}]},
+        @{@"message":@"Broken", @"plan":@{@"term":@"Broken", @"kind":@42},
+          @"items":@[@{@"title":@"Orphan"}]},
+        @{@"message":@"Thanks", @"answer":@"You're welcome."}
+    ]];
+    NSDictionary *snapshot = chatSnapshot(@[tab],tab);
+    NSArray *turns = snapshot[@"tabs"][0][@"turns"];
+    NSDictionary *plan = @{@"term":@"New", @"kind":@"music", @"private":@NO, @"play":@NO};
+    NSArray *items = @[@{@"title":@"Local", @"detail":@"Album"},
+                       @{@"title":@"Online", @"source":@"YouTube"}];
+    // Check the persisted data before restoration can sanitize it a second time.
+    assert([turns[1][@"plan"] isEqual:plan] && [turns[1][@"items"] isEqual:items]);
+    assert(!turns[1][@"groups"]);
+    assert([turns[2] isEqual:@{@"message":@"Broken"}]);
+    AMSearchTab *active = restoreChats(snapshot,[NSMutableArray array]);
+    assert([active.plan isEqual:plan] && [active.matches isEqual:items]);
+    assert([active.turns.lastObject[@"answer"] isEqual:@"You're welcome."]);
+    puts("PASS snapshot strips actions and restores the latest valid search across later replies");
+}
+
 static void checkChatRecovery(void) {
     NSMutableArray *history = [NSMutableArray array];
     for (int i = 0; i < 35; i++) [history addObject:@{@"message":@(i).stringValue}];

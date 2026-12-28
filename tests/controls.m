@@ -149,6 +149,8 @@ int main(void) {
         checkPDF();
         checkSettings();
         checkResultRows();
+        checkSavedResults();
+        checkRestoredSearch();
         checkChatRecovery();
         AMApp *app = [AMApp new];
         [app menus];
