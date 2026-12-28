@@ -78,9 +78,8 @@ fn handle(
         }
         (
             &Method::Post,
-            path @ ("/search" | "/status" | "/external" | "/reply" | "/imdb" | "/choose" | "/save"
-            | "/books" | "/download" | "/epub" | "/position" | "/import" | "/saved"
-            | "/copy"),
+            path @ ("/search" | "/status" | "/external" | "/reply" | "/imdb" | "/save" | "/books"
+            | "/download" | "/epub" | "/position" | "/import" | "/saved" | "/copy"),
         ) => {
             // Browsers cannot issue this custom header cross-origin without a successful preflight.
             if header("Origin") != Some(format!("http://{host}").as_str())
@@ -143,21 +142,10 @@ fn handle(
                     books::position(&body)?
                 } else if matches!(route.as_str(), "/books" | "/download") {
                     books::handle(&route, &body)?
-                } else if route == "/choose" || route == "/save" {
+                } else if route == "/save" {
                     #[cfg(all(target_os = "macos", feature = "mac-app"))]
                     {
-                        mac::media_action(
-                            if route == "/choose" {
-                                None
-                            } else {
-                                Some(serde_json::from_str::<&str>(&body).ok()?)
-                            },
-                            if route == "/choose" {
-                                serde_json::from_str::<&str>(&body).ok()?
-                            } else {
-                                "music"
-                            },
-                        )?
+                        mac::save_audio(serde_json::from_str::<&str>(&body).ok()?)?
                     }
                     #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
                     return None;

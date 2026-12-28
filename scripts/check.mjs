@@ -134,7 +134,11 @@ try {
   await input.press("Enter");
   await page.getByText("Example video").waitFor();
   assert.equal(await page.locator(".hit").count(), 1);
-  await page.getByText("Play local file…").waitFor();
+  assert.equal(
+    await page.locator(".track-result button:disabled svg").count(),
+    2,
+  );
+  assert.equal(await page.locator("input[type=file]").count(), 0);
   assert.equal(
     await page
       .getByRole("button", { name: /^(All media|Books|Movies|Music|Series)$/ })
@@ -148,6 +152,7 @@ try {
     await page.evaluate(() => window.openedURL),
     "https://www.imdb.com/title/tt1160419/",
   );
+  assert.equal(await page.getByText("Watch local file…").count(), 0);
   await page.getByText("Where to watch").click();
   assert.equal(
     await page.evaluate(() => window.openedURL),

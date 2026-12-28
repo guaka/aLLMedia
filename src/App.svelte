@@ -5,13 +5,10 @@
   import { onMount, tick } from "svelte";
   import { providers, intent, lookup, link, followUp } from "./catalogs.js";
   import { route, matchMedia, localReply } from "./conversation.js";
-  import { localFile, collectDrop } from "./drop.js";
+  import { collectDrop } from "./drop.js";
   let dropActive = $state(false),
     feedback = $state(""),
-    player,
-    fileChooser,
-    targetHit,
-    targetKind;
+    player;
   let status = $state({}),
     q = $state(""),
     turns = $state([]),
@@ -263,39 +260,6 @@
         .every((word) => item.title.toLowerCase().includes(word))
     );
   }
-  function attach(hit, item, kind) {
-    if (
-      !item ||
-      item.kind === "book" ||
-      (kind === "music") !== (item.kind === "music")
-    ) {
-      error =
-        kind === "music"
-          ? "Choose MP3, WAV, FLAC, M4A or OGG audio."
-          : "Choose a supported video file.";
-      return;
-    }
-    item.kind = kind;
-    mergeFiles([item]);
-    hit.attached = item;
-    play(item);
-  }
-  async function pickMedia(hit, kind) {
-    error = "";
-    if (status.native) {
-      try {
-        const item = await post("/choose", kind);
-        if (item) attach(hit, item, kind);
-      } catch {
-        error = "Could not read the selected media file.";
-      }
-    } else {
-      targetHit = hit;
-      targetKind = kind;
-      fileChooser.accept = kind === "music" ? "audio/*" : "video/*";
-      fileChooser.click();
-    }
-  }
   function save(item) {
     error = "";
     if (status.native && item.media) {
@@ -315,6 +279,7 @@
       : "/media/" + item.media;
     a.download =
       item.file?.name ||
+      (item.saved && item.title) ||
       item.title.split(" · ").pop() + "." + item.detail.toLowerCase();
     a.click();
     if (item.file) setTimeout(() => URL.revokeObjectURL(a.href), 30000);
@@ -334,9 +299,6 @@
     const playable = uniqueFiles([
       ...(prev ? prev.files : picked),
       ...results,
-      ...(prev?.groups || []).flatMap((g) =>
-        g.items.map((hit) => hit.attached).filter(Boolean),
-      ),
     ]).filter((i) => i.kind !== "book" && (i.file || i.media));
     const turn = replyTurn(message);
     if (action === "help") {
@@ -422,7 +384,7 @@
         ? "Choose a number from 1 to " +
           playable.length +
           " among the playable local results."
-        : "Drop a folder or choose a local audio file first. Online music listings contain titles only.";
+        : "No playable matches. Drop a folder with the track or video here.";
   }
   function reset() {
     cancel();
@@ -634,18 +596,6 @@
   ondrop={drop}
 />
 {#if dropActive}<div class="drop">Drop files or folders here</div>{/if}
-<input
-  hidden
-  type="file"
-  accept="audio/*"
-  bind:this={fileChooser}
-  onchange={(event) => {
-    const file = event.currentTarget.files[0];
-    if (file && targetHit) attach(targetHit, localFile(file), targetKind);
-    event.currentTarget.value = "";
-    targetHit = null;
-  }}
-/>
 {#snippet mediaActions(item)}
   <div class="actions track">
     <button class="action" onclick={() => play(item)}>
@@ -676,15 +626,56 @@
   </small>
   <button class="more" onclick={reset}>New chat</button>
 </header>
-{#snippet mediaResult(hit, local, kind = "music")}
+{#snippet mediaResult(local)}
   {#if local}
     <aside>{local.title}</aside>
     {@render mediaActions(local)}
-  {:else}
-    <button class="action" onclick={() => pickMedia(hit, kind)}>
-      {kind === "music" ? "Play local file…" : "Watch local file…"}
-    </button>
   {/if}
+{/snippet}
+{#snippet trackResult(hit, local)}
+  <div class="track-result">
+    <button
+      class="track-play"
+      disabled={!local}
+      aria-label={"Play " + hit.title}
+      title={local
+        ? "Play " + local.title
+        : "No matching track in your library"}
+      onclick={() => play(local)}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 5.5v13L19 12Z" fill="currentColor" />
+      </svg>
+    </button>
+    <div>
+      <b>{hit.title}</b>
+      <aside>{hit.detail}</aside>
+      {#if local}<aside>
+          {local.saved ? "Saved in aLLMedia" : local.title}
+        </aside>{/if}
+    </div>
+    <button
+      class="track-download"
+      disabled={!local || local.saving}
+      aria-label={(local?.saved || preview
+        ? "Save a copy of "
+        : "Save to aLLMedia — ") + hit.title}
+      title={!local
+        ? "No matching track in your library"
+        : local.saving
+          ? "Saving…"
+          : local.saved || preview
+            ? "Save a copy"
+            : "Save to aLLMedia"}
+      onclick={() => (local.saved || preview ? save(local) : keep(local))}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+        />
+      </svg>
+    </button>
+  </div>
 {/snippet}
 {#snippet localRow(item)}
   <article>
@@ -707,7 +698,6 @@
         item,
       )}
     {:else if item.kind === "music"}{@render mediaResult(
-        item,
         matchMedia(item, picked),
       )}
     {:else}<span>{names[item.kind]}</span>{/if}
@@ -783,80 +773,82 @@
                     No results for “{turn.plan.term}”.
                   </p>{/if}
                 {#if group.kind === "music" && group.items.length}<aside>
-                    Titles only. Select local music to listen here.
+                    Play and save are available for tracks in your library.
                   </aside>{/if}
                 {#each group.items.slice(0, turn.groups.length === 1 || group.expanded ? 10 : 3) as hit}
                   <div class="hit">
-                    <b>{hit.title}</b>
-                    <aside>{hit.detail}</aside>
-                    <div class="actions">
-                      {#if group.kind === "music"}
-                        {@render mediaResult(
+                    {#if group.kind === "music"}
+                      {@render trackResult(
+                        hit,
+                        matchMedia(
                           hit,
-                          matchMedia(
-                            hit,
-                            uniqueFiles([
-                              ...picked,
-                              ...(turn.local?.items || []),
-                            ]),
-                          ),
-                        )}
-                      {/if}
-                      {#if hit.pg}
-                        {#if preview}
+                          uniqueFiles([
+                            ...picked,
+                            ...(turn.local?.items || []),
+                          ]),
+                        ),
+                      )}
+                    {:else}
+                      <b>{hit.title}</b>
+                      <aside>{hit.detail}</aside>
+                      <div class="actions">
+                        {#if hit.pg}
+                          {#if preview}
+                            <button
+                              class="action"
+                              onclick={() => openResult({ read: hit.pg })}
+                            >
+                              Read on Project Gutenberg ↗
+                            </button>
+                          {/if}
+                          {#if picked.some((i) => i.pg === hit.pg)}
+                            <button
+                              class="action"
+                              onclick={() => openBook(hit)}
+                            >
+                              Read EPUB
+                            </button>
+                          {:else if !preview}
+                            <button
+                              class="action"
+                              disabled={downloads[hit.pg]}
+                              onclick={() => downloadBook(hit)}
+                            >
+                              {downloads[hit.pg]
+                                ? "Downloading…"
+                                : "Download EPUB"}
+                            </button>
+                          {/if}
+                        {/if}
+                        {#if group.kind === "movie" || group.kind === "series"}
+                          {@render mediaResult(
+                            matchMedia(
+                              hit,
+                              uniqueFiles([
+                                ...picked,
+                                ...(turn.local?.items || []),
+                              ]),
+                              group.kind,
+                            ),
+                          )}
                           <button
                             class="action"
-                            onclick={() => openResult({ read: hit.pg })}
+                            onclick={() =>
+                              openResult({
+                                watch: hit.title.replace(/ \(.*film.*\)$/i, ""),
+                              })}
                           >
-                            Read on Project Gutenberg ↗
+                            Where to watch · JustWatch ↗
                           </button>
                         {/if}
-                        {#if picked.some((i) => i.pg === hit.pg)}
-                          <button class="action" onclick={() => openBook(hit)}>
-                            Read EPUB
-                          </button>
-                        {:else if !preview}
-                          <button
-                            class="action"
-                            disabled={downloads[hit.pg]}
-                            onclick={() => downloadBook(hit)}
+                        {#if hit.dest}<button
+                            class="more"
+                            onclick={() => openResult(hit.dest)}
                           >
-                            {downloads[hit.pg]
-                              ? "Downloading…"
-                              : "Download EPUB"}
-                          </button>
-                        {/if}
-                      {/if}
-                      {#if group.kind === "movie" || group.kind === "series"}
-                        {@render mediaResult(
-                          hit,
-                          matchMedia(
-                            hit,
-                            uniqueFiles([
-                              ...picked,
-                              ...(turn.local?.items || []),
-                            ]),
-                            group.kind,
-                          ),
-                          group.kind,
-                        )}
-                        <button
-                          class="action"
-                          onclick={() =>
-                            openResult({
-                              watch: hit.title.replace(/ \(.*film.*\)$/i, ""),
-                            })}
-                        >
-                          Where to watch · JustWatch ↗
-                        </button>
-                      {/if}
-                      {#if hit.dest}<button
-                          class="more"
-                          onclick={() => openResult(hit.dest)}
-                        >
-                          {destinations[Object.keys(hit.dest)[0]]} ↗
-                        </button>{/if}
-                    </div>
+                            {destinations[Object.keys(hit.dest)[0]]} ↗
+                          </button>{/if}
+                      </div>
+                    {/if}
                   </div>
                 {/each}
                 {#if turn.groups.length > 1 && group.items.length > 3}<button
@@ -956,6 +948,50 @@
   .reply {
     white-space: pre-wrap;
     line-height: 1.55;
+  }
+  .track-result {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 12px;
+  }
+  .track-result button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    transition: background 0.15s;
+  }
+  .track-result .track-play {
+    background: #14674f;
+    color: #fff;
+  }
+  .track-result .track-play:hover:enabled {
+    background: #094932;
+  }
+  .track-result .track-download {
+    background: #e2eee7;
+    color: #125a44;
+  }
+  .track-result .track-download:hover:enabled {
+    background: #c9e6d7;
+  }
+  .track-result button:disabled {
+    background: #e6ebe7;
+    color: #687a72;
+    opacity: 1;
+    cursor: default;
+  }
+  .track-result button:focus-visible {
+    outline: 3px solid #679885;
+    outline-offset: 3px;
+  }
+  .track-result svg {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2;
   }
   .track {
     margin-left: auto;
