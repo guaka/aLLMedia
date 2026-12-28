@@ -25,6 +25,8 @@ Opening the Plex tab checks the saved server for a music library unless **Local 
 
 Enter `Aphex Twin plex` in the chat on the right to search just Plex. Exact artist and album matches show up to ten tracks from that artist or album. Click a playable song title or its play icon to listen. When chat suggests a group of tracks, you can also say `play the second one`.
 
+In a reopened chat, clicking a Plex title or play icon repeats the original search on Plex to refresh playback access. If the title and artist no longer identify one result, search again to choose a track. Local only and the Plex module switch apply to this lookup.
+
 Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
 
 On a trusted home network, you can enter just `homeassistant.local` or a local IP. This uses unencrypted HTTP. For HTTPS, enter the full server URL and port. The app saves tokens in an owner-only plain-text file on this Mac.

@@ -19,5 +19,10 @@ Playable music results SHALL offer the same playback action on their title and i
 - **THEN** playback follows the same path as the icon for that row
 
 #### Scenario: A chat is restored
-- **WHEN** a row contains display metadata alone
+- **WHEN** a row contains display metadata alone and has no supported refresh action
 - **THEN** its title is plain text and no play icon is offered
+
+#### Scenario: Play from a restored Plex search
+- **WHEN** a user clicks a restored Plex title or play icon with online Plex searches enabled
+- **THEN** the app repeats the original query only on Plex and plays only a unique title and artist match
+- **AND** opening the chat alone sends no query and saves no playback credentials

@@ -102,6 +102,10 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
     }
     if ([action isEqual:@"providerSearch"]) {
         assert(![data[@"plan"][@"private"] boolValue] && [data[@"provider"] isEqual:@"Plex"]);
+        if ([data[@"plan"][@"term"] isEqual:@"duplicates"])
+            return @{@"source":@"Plex",@"items":@[
+                @{@"source":@"Plex",@"title":@"First",@"detail":@"Aphex Twin",@"track":@"21"},
+                @{@"source":@"Plex",@"title":@"First",@"detail":@"Aphex Twin",@"track":@"22"}]};
         if ([data[@"plan"][@"term"] isEqual:@"aphex twin"])
             return @{@"source":@"Plex",@"items":@[
                 @{@"source":@"Plex",@"title":@"First",@"detail":@"Aphex Twin",@"track":@"11"},
@@ -547,6 +551,35 @@ static void checkWorkflow(void) {
     AMButton *title = (AMButton *)labels.arrangedSubviews.firstObject;
     AMButton *icon = (AMButton *)trackRow.arrangedSubviews.lastObject;
     assert([title.title isEqual:@"First"] && !title.bordered && icon.image && !icon.title.length);
+    FixtureApp *reopenedPlex = [FixtureApp new];
+    reopenedPlex.selections = [NSMutableArray array];
+    [reopenedPlex buildWindowWithChats:chatSnapshot(@[tab],tab,NO)];
+    [reopenedPlex render];
+    NSTableView *savedTable = [reopenedPlex valueForKey:@"table"];
+    NSStackView *savedRow = (NSStackView *)[reopenedPlex tableView:savedTable viewForTableColumn:nil row:1];
+    AMButton *savedPlay = (AMButton *)savedRow.arrangedSubviews.lastObject;
+    NSStackView *savedLabels = (NSStackView *)savedRow.arrangedSubviews[1];
+    AMButton *savedTitle = (AMButton *)savedLabels.arrangedSubviews.firstObject;
+    assert(savedPlay.image && !savedPlay.payload[@"track"] && savedTitle.action == savedPlay.action);
+    NSButton *localOnly = [reopenedPlex valueForKey:@"private"];
+    localOnly.state = NSControlStateValueOn;
+    [savedPlay performClick:nil];
+    assert([[[reopenedPlex valueForKey:@"status"] stringValue] containsString:@"Local only"]);
+    localOnly.state = NSControlStateValueOff;
+    [moduleDefaults() setBool:YES forKey:moduleKey(@"Plex")];
+    [savedPlay performClick:nil];
+    assert([[[reopenedPlex valueForKey:@"status"] stringValue] containsString:@"Plex is off"]);
+    [moduleDefaults() setBool:NO forKey:moduleKey(@"Plex")];
+    [savedPlay performClick:nil];
+    awaitResult(^BOOL{ return [reopenedPlex.selections.lastObject isEqual:@"11"]; });
+    [savedTitle performClick:nil];
+    awaitResult(^BOOL{ return reopenedPlex.selections.count == 2; });
+    NSMutableDictionary *ambiguous = [savedPlay.payload mutableCopy];
+    ambiguous[@"plexPlan"] = @{@"term":@"duplicates",@"private":@NO};
+    [reopenedPlex playRow:[reopenedPlex playButton:ambiguous]];
+    awaitResult(^BOOL{ return [[[reopenedPlex valueForKey:@"status"] stringValue] containsString:@"Search Plex again"]; });
+    assert(reopenedPlex.selections.count == 2);
+    [[reopenedPlex valueForKey:@"window"] close];
     assert(title.payload == icon.payload && title.action == icon.action);
     [title performClick:nil];
     assert([app.selections.lastObject isEqual:@"11"]);

@@ -187,7 +187,7 @@ static void presentWindow(id window) {
 }
 
 - (AMButton *)playButton:(NSDictionary *)item {
-    NSString *action = item[@"track"] || [item[@"kind"] isEqual:@"music"] ? @"Play" : @"Watch";
+    NSString *action = item[@"track"] || item[@"plexPlan"] || [item[@"kind"] isEqual:@"music"] ? @"Play" : @"Watch";
     AMButton *button = [self button:@"" action:@selector(playRow:) data:item];
     button.image = [NSImage imageWithSystemSymbolName:@"play.circle.fill" accessibilityDescription:action];
     button.imagePosition = NSImageOnly;
@@ -1025,7 +1025,15 @@ static void presentWindow(id window) {
         if (!turn[@"plan"]) continue;
         if ([turn[@"collapsed"] boolValue]) continue;
         if (turn[@"note"]) [_rows addObject:@{@"text":turn[@"note"]}];
-        if (turn[@"items"]) [_rows addObjectsFromArray:turn[@"items"]];
+        for (NSDictionary *item in turn[@"items"]) {
+            // Restored results have display metadata only. Keep the original
+            // query in the view so an explicit click can refresh the track.
+            if ([item[@"source"] isEqual:@"Plex"] && !item[@"track"] && ![turn[@"plan"][@"private"] boolValue]) {
+                NSMutableDictionary *row = [item mutableCopy];
+                row[@"plexPlan"] = turn[@"plan"];
+                [_rows addObject:row];
+            } else [_rows addObject:item];
+        }
         for (NSDictionary *group in turn[@"groups"]) {
             [_rows addObject:group];
             if (group[@"items"]) [_rows addObjectsFromArray:group[@"items"]];
@@ -1090,7 +1098,7 @@ static void presentWindow(id window) {
     if (data[@"uid"]) detail = [detail stringByAppendingString:@" · Saved"];
     if ([data[@"source"] isEqual:@"YouTube"] && local) detail = [detail stringByAppendingString:@" · In your library"];
     NSControl *title;
-    NSDictionary *song = data[@"track"] ? data :
+    NSDictionary *song = (data[@"track"] || data[@"plexPlan"]) ? data :
         ([local[@"kind"] isEqual:@"music"] && local[@"media"] ? local : nil);
     if (song) {
         AMButton *link = [self button:data[@"title"] action:@selector(playRow:) data:song];
@@ -1111,7 +1119,7 @@ static void presentWindow(id window) {
     NSStackView *line = stack(@[image,resultLabels(title,sub)],NO,9);
     if (data[@"archive"]) {
         [line addArrangedSubview:[self button:@"Torrent…" action:@selector(archiveTorrent:) data:data[@"archive"]]];
-    } else if (data[@"track"]) {
+    } else if (data[@"track"] || data[@"plexPlan"]) {
         [line addArrangedSubview:[self playButton:data]];
     } else if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
@@ -1235,7 +1243,35 @@ static void presentWindow(id window) {
     _now.hidden = YES;
 }
 
-- (void)playRow:(AMButton *)sender { [self play:sender.payload]; }
+- (void)playRow:(AMButton *)sender {
+    NSDictionary *item = sender.payload;
+    if (!item[@"plexPlan"]) { [self play:item]; return; }
+    if (_private.state == NSControlStateValueOn) {
+        _status.stringValue = @"Local only is on. I didn’t contact Plex.";
+        return;
+    }
+    if (!moduleEnabled(@"Plex")) {
+        _status.stringValue = @"Plex is off. Enable it in Settings → Modules.";
+        return;
+    }
+    NSUInteger ticket = ++_selection;
+    _status.stringValue = @"Finding this track on Plex…";
+    request(@{@"action":@"providerSearch",@"provider":@"Plex",@"plan":item[@"plexPlan"]}, ^(NSDictionary *result){
+        if (ticket != self->_selection) return;
+        self->_status.stringValue = @"";
+        if (self->_private.state == NSControlStateValueOn || !moduleEnabled(@"Plex")) return;
+        NSDictionary *match = nil;
+        for (NSDictionary *row in result[@"items"]) {
+            if (!row[@"track"] || ![row[@"source"] isEqual:@"Plex"] ||
+                ![row[@"title"] isEqual:item[@"title"]] ||
+                ![(row[@"detail"] ?: @"") isEqual:(item[@"detail"] ?: @"")]) continue;
+            if (match) { match = nil; break; }
+            match = row;
+        }
+        if (match) [self play:match];
+        else self->_status.stringValue = @"I couldn’t identify this track. Search Plex again to choose a current result.";
+    });
+}
 
 - (void)playConnected:(NSDictionary *)item target:(NSDictionary *)target ticket:(NSUInteger)ticket {
     if (!moduleEnabled(item[@"source"])) {
