@@ -1,5 +1,7 @@
 # aLLMedia
 
+[Android and iOS development builds](mobile/README.md) support offline libraries, reading and playback.
+
 Feature requirements live in [OpenSpec](openspec/README.md). Contributors can use the [OpenSpec CLI](https://openspec.dev/) to propose and validate changes.
 
 **0.1.3 development build** · [Mac guide](MAC.md) · [Build and test](BUILD.md) · [Previous 0.1.2 release](https://github.com/guaka/aLLMedia/releases/tag/v0.1.2)
