@@ -175,6 +175,16 @@ mod tests {
         assert!(upload(&root).is_none());
         assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
         fs::remove_file(root.join("music")).unwrap();
+        // A dangling destination link looks absent but cannot be replaced
+        // by a directory. Failed publication must clean up the staged file.
+        fs::create_dir(root.join("music")).unwrap();
+        let id = Sha256::new().chain_update(b"music").chain_update(WAV).finalize();
+        let link = root.join("music").join(format!("{id:x}"));
+        symlink(other.join("missing"), &link).unwrap();
+        assert!(upload(&root).is_none());
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_dir(root.join("music")).unwrap().count(), 1);
+        fs::remove_file(link).unwrap();
         let saved = upload(&root).unwrap();
         let dir = root.join("music").join(saved["uid"].as_str().unwrap());
         fs::write(dir.join("extra.wav"), WAV).unwrap();

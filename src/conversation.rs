@@ -258,6 +258,13 @@ mod tests {
     }
     #[test]
     fn private_followups_and_controls() {
+        let previous = Plan::parse("Find Dune 1984", None);
+        let next = Plan::parse("Find music Blue", Some(&previous));
+        assert_eq!((next.kind.as_str(), next.term.as_str()), ("music", "Blue"));
+        assert_eq!(route("from 2021", Some(&previous), false).unwrap()["plan"]["term"], "Dune 2021");
+        assert_eq!(route("all media", Some(&previous), false).unwrap()["plan"]["kind"], "any");
+        assert_eq!(route("Blue on Plex please", None, false).unwrap()["plan"]["term"], "Blue");
+        assert_eq!(route("play 3", None, false).unwrap()["index"], 3);
         let first = Plan::parse("local: Find the movie Dune", None);
         let book = Plan::parse("the book instead", Some(&first));
         let year = Plan::parse("from 1965", Some(&book));

@@ -109,6 +109,15 @@ pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn local_plex_artist() {
+    assert!(Command::new("python3")
+        .arg("tests/desktop/plex.py")
+        .arg(std::env::current_exe().unwrap())
+        .status().unwrap().success());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 #[ignore = "requires a configured Plex library and PLEX_TEST_ARTIST; prepares an AVPlayer item without playing"]
 fn live_plex_artist() {
     let artist = std::env::var("PLEX_TEST_ARTIST").unwrap();
@@ -191,13 +200,19 @@ fn assistant_login_checks_queues_and_never_returns_password() {
 
 #[test]
 fn connection_checks_reject_unrelated_servers() {
-    let (server, requests) = mock(vec![json!({"ok":true}), json!({"ok":true})]);
+    let (server, requests) = mock(vec![json!({"ok":true}), json!({"ok":true}),
+        json!({"MediaContainer":{"Directory":[{"type":"movie"}]}}),
+        json!({"MediaContainer":{"Directory":[{"type":"artist"}]}})]);
     for service in ["Plex", "Music Assistant"] {
         assert!(Providers::connect(
             &json!({"provider":service,"token":"example","url":server.base})
         )
         .is_none());
     }
+    let result = Providers::connect(&json!({"provider":"Plex","token":"example","url":server.base})).unwrap();
+    assert!(result["error"].as_str().unwrap().contains("No music library"));
+    let connected = Providers::connect(&json!({"provider":"Plex","token":"example","url":server.base})).unwrap();
+    assert_eq!(connected, json!({"url":server.base,"token":"example"}));
     let calls = requests.join().unwrap();
     assert!(calls[0].0.starts_with("GET /library/sections "));
     assert!(calls[0].0.contains("X-Plex-Token: example"));
@@ -207,11 +222,13 @@ fn connection_checks_reject_unrelated_servers() {
 fn assistant_search_choose_and_send() {
     let (server, requests) = mock(vec![
         json!({"tracks":[{"name":"Blue","uri":"library://track/4","artists":[{"name":"Artist"}]},
+            {"name":"\u{1}","uri":"library://track/9"},
             {"name":"External","uri":"https://other.invalid"}]}),
         json!([{"queue_id":"offline","available":false},{"queue_id":"room","display_name":"Kitchen"}]),
         Value::Null,
     ]);
     let providers = Providers(vec![Box::new(assistant::Assistant(server))]);
+    assert_eq!(providers.get("Music Assistant").unwrap().music_library(), None);
     let mut plan = Plan {
         term: "Blue".into(),
         kind: "music".into(),
@@ -264,13 +281,8 @@ fn plex_resolves_only_server_parts() {
     let tracks = plex.search("A & B").unwrap();
     assert_eq!(tracks.len(), 1);
     assert!(plex.play("../7", None).is_none());
-    let Some(Playback::Stream(url)) = plex.play(&tracks[0].id, None) else {
-        panic!()
-    };
-    assert_eq!(
-        url,
-        format!("{base}/library/parts/9/10/file.mp3?X-Plex-Token=secret")
-    );
+    let expected = format!("{base}/library/parts/9/10/file.mp3?X-Plex-Token=secret");
+    assert!(matches!(plex.play(&tracks[0].id, None), Some(Playback::Stream(url)) if url == expected));
     assert!(plex.play("7", None).is_none());
     let calls = requests.join().unwrap();
     assert!(calls[0].0.contains("query=A%20%26%20B"));

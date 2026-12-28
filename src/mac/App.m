@@ -72,6 +72,9 @@ static NSView *spacer(void) {
 @property(nonatomic,strong) NSOperationQueue *lookups;
 @property(nonatomic,copy) NSString *draft;
 @property(nonatomic) NSPoint origin;
+- (void)beginSearch:(NSDictionary *)plan;
+- (void)restoreTurns:(NSArray *)turns;
+- (NSDictionary *)replyContextWithLibrary:(NSArray *)library;
 @end
 @implementation AMSearchTab
 - (instancetype)init {
@@ -82,6 +85,38 @@ static NSView *spacer(void) {
         _lookups.maxConcurrentOperationCount = 4;
     }
     return self;
+}
+- (void)beginSearch:(NSDictionary *)plan {
+    self.plan = plan;
+    self.matches = @[];
+    [_remote removeAllObjects];
+    [_lookups cancelAllOperations];
+    for (NSMutableDictionary *past in _turns) {
+        if (past[@"plan"]) past[@"collapsed"] = @YES;
+    }
+}
+- (void)restoreTurns:(NSArray *)turns {
+    [_turns addObjectsFromArray:turns];
+    for (NSDictionary *turn in turns.reverseObjectEnumerator) {
+        if (!turn[@"plan"]) continue;
+        self.plan = turn[@"plan"];
+        self.matches = turn[@"items"];
+        break;
+    }
+}
+- (NSDictionary *)replyContextWithLibrary:(NSArray *)library {
+    NSMutableArray *results = [NSMutableArray array], *recent = [NSMutableArray array];
+    for (NSDictionary *row in [(_matches ?: library) arrayByAddingObjectsFromArray:_remote]) {
+        if (results.count == 6) break;
+        [results addObject:@{@"title":row[@"title"],@"detail":row[@"detail"] ?: @""}];
+    }
+    // The last turn is the question being answered.
+    NSUInteger end = _turns.count ? _turns.count - 1 : 0;
+    for (NSUInteger i = end - MIN(end, 3); i < end; i++) {
+        NSDictionary *row = _turns[i];
+        [recent addObject:@[row[@"message"],row[@"answer"] ?: @""]];
+    }
+    return @{@"results":results,@"recent":recent};
 }
 @end
 
@@ -506,6 +541,12 @@ static NSView *spacer(void) {
     [_settings.contentView addSubview:_settingsTabs];
     _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
     _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
+    [self populateSettingsTabs];
+    [_settingsTabs selectTabViewItemAtIndex:0];
+    _settingsTabs.delegate = self;
+}
+
+- (void)populateSettingsTabs {
     for (NSString *name in @[@"Models", @"Search", @"Modules", @"Plex", @"Music Assistant"]) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
         item.label = name;
@@ -537,8 +578,6 @@ static NSView *spacer(void) {
             [page.trailingAnchor constraintEqualToAnchor:item.view.trailingAnchor constant:-24]
         ]];
     }
-    [_settingsTabs selectTabViewItemAtIndex:0];
-    _settingsTabs.delegate = self;
 }
 
 - (void)tabView:(NSTabView *)tabs didSelectTabViewItem:(NSTabViewItem *)item {
@@ -773,7 +812,7 @@ static NSView *spacer(void) {
 
 - (void)selectTab:(NSSegmentedControl *)sender {
     if (sender.selectedSegment < 0) return;
-    if (sender.selectedSegment == _tabs.count) [self showTorrents:nil];
+    if (sender.selectedSegment == (NSInteger)_tabs.count) [self showTorrents:nil];
     else [self activateTab:_tabs[sender.selectedSegment]];
 }
 
@@ -838,29 +877,15 @@ static NSView *spacer(void) {
         turn[@"answer"] = route[@"answer"];
     } else if (route[@"chat"]) {
         turn[@"answer"] = @"Thinking locally…";
-        NSMutableArray *results = [NSMutableArray array], *recent = [NSMutableArray array];
-        for (NSDictionary *row in [(tab.matches ?: _library) arrayByAddingObjectsFromArray:tab.remote]) {
-            if (results.count == 6) break;
-            [results addObject:@{@"title":row[@"title"],@"detail":row[@"detail"] ?: @""}];
-        }
-        for (NSDictionary *row in tab.turns.reverseObjectEnumerator) {
-            if (row == turn) continue;
-            [recent insertObject:@[row[@"message"],row[@"answer"] ?: @""] atIndex:0];
-            if (recent.count == 3) break;
-        }
-        request(@{@"action":@"reply",@"message":message,@"context":@{@"results":results,@"recent":recent}},
+        request(@{@"action":@"reply",@"message":message,@"context":[tab replyContextWithLibrary:_library]},
             ^(NSDictionary *response) {
                 turn[@"answer"] = response[@"answer"] ?: @"Local reply unavailable.";
                 if (response[@"modelName"]) turn[@"note"] = [response[@"modelName"] stringByAppendingString:@" · Local reply"];
                 if (self->_tab == tab) [self render];
             });
     } else {
-        for (NSMutableDictionary *past in tab.turns) if (past[@"plan"]) past[@"collapsed"] = @YES;
-        tab.plan = route[@"plan"];
+        [tab beginSearch:route[@"plan"]];
         turn[@"plan"] = tab.plan;
-        tab.matches = @[];
-        [tab.remote removeAllObjects];
-        [tab.lookups cancelAllOperations];
         NSUInteger selection = _selection;
         [self find:turn completion:^{
             if (turn[@"plan"] != tab.plan || ![self->_tabs containsObject:tab]) return;
@@ -975,9 +1000,7 @@ static NSView *spacer(void) {
     if (_tab == tab) [self render];
 }
 
-- (void)render {
-    [self scheduleSave];
-    BOOL follow = !_messages.count || NSMaxY(_chat.visibleRect) >= NSHeight(_chat.bounds)-4;
+- (void)rebuildRows {
     [_rows removeAllObjects];
     [_messages removeAllObjects];
     if (!_tab.turns.count) [_messages addObject:@{@"answer":@"What would you like to find? Try a title or artist, or ask me what to play."}];
@@ -997,6 +1020,12 @@ static NSView *spacer(void) {
             if (group[@"items"]) [_rows addObjectsFromArray:group[@"items"]];
         }
     }
+}
+
+- (void)render {
+    [self scheduleSave];
+    BOOL follow = !_messages.count || NSMaxY(_chat.visibleRect) >= NSHeight(_chat.bounds)-4;
+    [self rebuildRows];
     _empty.hidden = _rows.count != 0;
     [_table reloadData];
     [_chat reloadData];
@@ -1301,7 +1330,7 @@ static NSView *spacer(void) {
         return [@"Resumed " stringByAppendingString:_playing[@"title"]];
     }
     NSMutableArray *choices = [NSMutableArray array];
-    NSInteger current = -1;
+    NSInteger current = -1, index = 0;
     NSArray *source = _tab.matches ?: _library;
     NSArray *tracks = nil;
     if (!source.count && [command isEqual:@"select"]) {
@@ -1327,7 +1356,6 @@ static NSView *spacer(void) {
         if ([item[@"media"] isEqual:_playing[@"media"]]) current = choices.count;
         [choices addObject:item];
     }
-    NSInteger index = 0;
     if ([command isEqual:@"select"]) {
         index = [route[@"index"] integerValue];
         index = index < 0 ? (NSInteger)choices.count-1 : index-1;
