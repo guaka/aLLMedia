@@ -52,7 +52,10 @@ static NSArray *chatHistory(id rows) {
 static NSDictionary *chatSnapshot(NSArray<AMSearchTab *> *tabs, AMSearchTab *active) {
     NSMutableArray *chats = [NSMutableArray array];
     for (AMSearchTab *tab in tabs) {
-        [chats addObject:@{@"turns":chatHistory(tab.turns), @"draft":tab.draft ?: @"",
+        NSString *draft = tab.draft ?: @"";
+        if ([[draft stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString
+                hasPrefix:@"magnet:"]) draft = @"";
+        [chats addObject:@{@"turns":chatHistory(tab.turns), @"draft":draft,
                            @"localOnly":@(tab.localOnly), @"scroll":@(tab.origin.y)}];
     }
     return @{@"tabs":chats, @"selected":@([tabs indexOfObjectIdenticalTo:active])};

@@ -1,5 +1,9 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod books;
+#[cfg(unix)]
+mod archive;
+#[cfg(unix)]
+mod torrents;
 mod catalogs;
 mod imdb;
 #[cfg(unix)]
