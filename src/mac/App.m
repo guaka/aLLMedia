@@ -100,6 +100,7 @@ static NSView *spacer(void) {
     NSTimer *_torrentTimer;
     NSString *_torrentFolder;
     BOOL _torrentBusy;
+    NSView *_chatPane, *_torrentPage;
     NSTabView *_settingsTabs;
     AMConnection *_plexConnection, *_assistantConnection;
     NSScrollView *_modelList;
@@ -184,7 +185,7 @@ static NSView *spacer(void) {
     [library addItemWithTitle:@"New Chat" action:@selector(newTab:) keyEquivalent:@"n"].target = self;
     [library addItemWithTitle:@"Clear Current Chat" action:@selector(reset:) keyEquivalent:@""].target = self;
     [library addItemWithTitle:@"Add Files or Folders…" action:@selector(choose:) keyEquivalent:@"o"].target = self;
-    [library addItemWithTitle:@"BitTorrent…" action:@selector(showTorrents:) keyEquivalent:@""].target = self;
+    [library addItemWithTitle:@"Torrents" action:@selector(showTorrents:) keyEquivalent:@""].target = self;
     for (NSString *kind in @[@"book",@"movie",@"music",@"series"]) {
         NSMenuItem *item = [library addItemWithTitle:[NSString stringWithFormat:@"Add %@ Folder…",kind.capitalizedString]
             action:@selector(choose:) keyEquivalent:@""];
@@ -247,7 +248,7 @@ static NSView *spacer(void) {
     _strip.action = @selector(selectTab:);
     _strip.segmentStyle = NSSegmentStyleRounded;
     _strip.controlSize = NSControlSizeLarge;
-    [_strip setAccessibilityLabel:@"Chats"];
+    [_strip setAccessibilityLabel:@"Tabs"];
     tabs.documentView = _strip;
     NSButton *plus = [self button:@"+ New Chat" action:@selector(newTab:) data:nil];
     NSButton *close = [self button:@"×" action:@selector(closeTab:) data:nil];
@@ -255,7 +256,7 @@ static NSView *spacer(void) {
     close.toolTip = @"Close Current Tab (⌘W)";
     [plus setAccessibilityLabel:@"New Chat"];
     [close setAccessibilityLabel:@"Close Current Tab"];
-    NSStackView *tabBar = stack(@[label(@"Chats",13,NSFontWeightSemibold),tabs,close,plus,
+    NSStackView *tabBar = stack(@[tabs,close,plus,
         [self button:@"Add Files…" action:@selector(choose:) data:nil]],NO,8);
     [tabs.heightAnchor constraintEqualToConstant:36].active = YES;
     [tabs.widthAnchor constraintGreaterThanOrEqualToConstant:160].active = YES;
@@ -353,14 +354,21 @@ static NSView *spacer(void) {
     NSBox *divider = [NSBox new];
     divider.boxType = NSBoxSeparator;
     divider.translatesAutoresizingMaskIntoConstraints = NO;
-    for (NSView *v in @[tabBar,scroll,_empty,divider,conversation,composer,bottom]) [root addSubview:v];
+    _chatPane = [NSView new];
+    _chatPane.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSView *v in @[tabBar,_chatPane,bottom]) [root addSubview:v];
+    for (NSView *v in @[scroll,_empty,divider,conversation,composer]) [_chatPane addSubview:v];
     [NSLayoutConstraint activateConstraints:@[
         [tabBar.topAnchor constraintEqualToAnchor:root.topAnchor constant:10],
         [tabBar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:20],
         [tabBar.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-20],
-        [scroll.topAnchor constraintEqualToAnchor:tabBar.bottomAnchor constant:6],
-        [scroll.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-14],
-        [scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        [_chatPane.topAnchor constraintEqualToAnchor:tabBar.bottomAnchor constant:6],
+        [_chatPane.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-14],
+        [_chatPane.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        [_chatPane.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:_chatPane.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:_chatPane.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:_chatPane.leadingAnchor],
         [divider.leadingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
         [divider.widthAnchor constraintEqualToConstant:1],
         [divider.topAnchor constraintEqualToAnchor:scroll.topAnchor],
@@ -474,7 +482,7 @@ static NSView *spacer(void) {
     [_settings.contentView addSubview:_settingsTabs];
     _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
     _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
-    for (NSString *name in @[@"Models", @"Search", @"Plex", @"Music Assistant", @"BitTorrent"]) {
+    for (NSString *name in @[@"Models", @"Search", @"Plex", @"Music Assistant"]) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
         item.label = name;
         item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
@@ -483,7 +491,11 @@ static NSView *spacer(void) {
         if ([name isEqual:@"Search"]) {
             NSTextField *detail = [NSTextField wrappingLabelWithString:
                 @"Search only files on this Mac in every chat. New searches skip online catalogs, Plex and Music Assistant."];
-            NSStackView *page = stack(@[[self localOnlyButton],detail],YES,8);
+            NSButton *archive = [NSButton checkboxWithTitle:@"Include Internet Archive in online searches"
+                target:self action:@selector(toggleArchive:)];
+            archive.state = ![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"];
+            NSStackView *page = stack(@[[self localOnlyButton],detail,archive],YES,8);
+            [page setCustomSpacing:20 afterView:detail];
             [item.view addSubview:page];
             [NSLayoutConstraint activateConstraints:@[
                 [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
@@ -491,10 +503,6 @@ static NSView *spacer(void) {
                 [page.trailingAnchor constraintEqualToAnchor:item.view.trailingAnchor constant:-24],
                 [detail.widthAnchor constraintEqualToAnchor:page.widthAnchor]
             ]];
-            continue;
-        }
-        if ([name isEqual:@"BitTorrent"]) {
-            [self setupTorrents:item.view];
             continue;
         }
         NSStackView *page = [name isEqual:@"Plex"] ? _plexConnection.view : _assistantConnection.view;
@@ -639,7 +647,10 @@ static NSView *spacer(void) {
     [document scrollPoint:offset];
 }
 
-- (void)focus:(id)sender { [_window makeFirstResponder:_editor]; }
+- (void)focus:(id)sender {
+    if (_chatPane.hidden) [self activateTab:_tab];
+    else [_window makeFirstResponder:_editor];
+}
 - (void)choose:(id)sender {
     NSString *kind = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
     NSOpenPanel *panel = [NSOpenPanel openPanel];
@@ -662,6 +673,11 @@ static NSView *spacer(void) {
 - (void)loadLibrary:(NSDictionary *)data {
     NSUInteger ticket = ++_load;
     request(data, ^(NSDictionary *result){
+        if (result[@"torrentDownloads"] && !self->_torrentFolder) {
+            self->_torrentFolder = result[@"torrentDownloads"];
+            self->_torrentReveal.enabled = YES;
+            [self updateTabs];
+        }
         if (ticket != self->_load) return;
         if (!result) { self->_status.stringValue = @"Unable to read the selected files or library."; return; }
         self->_library = result[@"items"];
@@ -685,8 +701,11 @@ static NSView *spacer(void) {
 }
 - (void)controlTextDidChange:(NSNotification *)note { [self scheduleSave]; }
 
+- (BOOL)hasTorrentTab { return _chatPane.hidden || _torrentBusy || _torrentFolder.length; }
+
 - (void)updateTabs {
-    _strip.segmentCount = _tabs.count;
+    NSUInteger count = _tabs.count + [self hasTorrentTab];
+    _strip.segmentCount = count;
     for (NSUInteger i = 0; i < _tabs.count; i++) {
         AMSearchTab *tab = _tabs[i];
         NSString *title = tab.plan[@"term"] ?: tab.turns.firstObject[@"message"] ?:
@@ -695,14 +714,21 @@ static NSView *spacer(void) {
         [_strip setToolTip:title forSegment:i];
         [_strip setWidth:152 forSegment:i];
     }
-    _strip.selectedSegment = [_tabs indexOfObjectIdenticalTo:_tab];
-    [_strip setFrameSize:NSMakeSize(160 * _tabs.count,36)];
-    CGFloat width = _strip.frame.size.width / _tabs.count;
+    if ([self hasTorrentTab]) {
+        [_strip setLabel:@"Torrents" forSegment:_tabs.count];
+        [_strip setToolTip:@"Transfers and downloads" forSegment:_tabs.count];
+        [_strip setWidth:152 forSegment:_tabs.count];
+    }
+    _strip.selectedSegment = _chatPane.hidden ? _tabs.count : [_tabs indexOfObjectIdenticalTo:_tab];
+    [_strip setFrameSize:NSMakeSize(160 * count,36)];
+    CGFloat width = _strip.frame.size.width / count;
     [_strip scrollRectToVisible:NSMakeRect(width * _strip.selectedSegment,0,width,_strip.frame.size.height)];
 }
 
 - (void)activateTab:(AMSearchTab *)tab {
-    if (tab == _tab) return;
+    if (tab == _tab && !_chatPane.hidden) return;
+    _torrentPage.hidden = YES;
+    _chatPane.hidden = NO;
     _tab.draft = _editor.stringValue;
     _tab.origin = _table.visibleRect.origin;
     [_window makeFirstResponder:nil];
@@ -722,15 +748,25 @@ static NSView *spacer(void) {
 }
 
 - (void)selectTab:(NSSegmentedControl *)sender {
-    if (sender.selectedSegment >= 0) [self activateTab:_tabs[sender.selectedSegment]];
+    if (sender.selectedSegment < 0) return;
+    if (sender.selectedSegment == _tabs.count) [self showTorrents:nil];
+    else [self activateTab:_tabs[sender.selectedSegment]];
 }
 
 - (void)cycleTab:(NSMenuItem *)sender {
-    NSUInteger step = [sender.keyEquivalent isEqual:@"["] ? _tabs.count - 1 : 1;
-    [self activateTab:_tabs[([_tabs indexOfObjectIdenticalTo:_tab] + step) % _tabs.count]];
+    NSUInteger count = _tabs.count + [self hasTorrentTab];
+    NSUInteger step = [sender.keyEquivalent isEqual:@"["] ? count - 1 : 1;
+    NSUInteger current = _chatPane.hidden ? _tabs.count : [_tabs indexOfObjectIdenticalTo:_tab];
+    NSUInteger index = (current + step) % count;
+    if (index == _tabs.count) [self showTorrents:nil];
+    else [self activateTab:_tabs[index]];
 }
 
 - (void)closeTab:(id)sender {
+    if (NSApp.keyWindow == _window && _chatPane.hidden) {
+        [self activateTab:_tab];
+        return;
+    }
     if (NSApp.keyWindow == _window && _tabs.count == 1) [self reset:nil];
     if (NSApp.keyWindow != _window || _tabs.count == 1) {
         [NSApp.keyWindow performClose:sender];
@@ -743,6 +779,7 @@ static NSView *spacer(void) {
 }
 
 - (void)reset:(id)sender {
+    if (_chatPane.hidden) return;
     [_tab.lookups cancelAllOperations];
     [_tab.turns removeAllObjects];
     [_tab.remote removeAllObjects];

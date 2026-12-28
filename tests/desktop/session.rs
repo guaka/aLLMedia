@@ -98,6 +98,7 @@ fn isolated_session() {
     crate::torrents::tests::isolated_transfers();
     let reopened = Desktop::new(Library::load(vec![]).unwrap());
     let start = reopened.action(&json!({"action":"start"})).unwrap();
+    assert_eq!(start["torrentDownloads"], json!(storage::data_root().unwrap().join("Torrents")));
     assert!(start["items"]
         .as_array()
         .unwrap()

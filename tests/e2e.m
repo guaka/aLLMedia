@@ -38,7 +38,7 @@ static void exercise(BOOL reopened) {
     NSButton *privacy = button(settings.selectedTabViewItem.view,@"Local only");
     assert(window.visible && privacy && editor && table);
     if (reopened) {
-        assert(tabs.segmentCount == 2 && tabs.selectedSegment == 1);
+        assert((tabs.segmentCount == 2 || tabs.segmentCount == 3) && tabs.selectedSegment == 1);
         assert([editor.stringValue isEqual:@"Unsent 🎵"]);
         tabs.selectedSegment = 0;
         assert([tabs sendAction:tabs.action to:tabs.target]);
@@ -51,6 +51,14 @@ static void exercise(BOOL reopened) {
     }
     assert(privacy.state == NSControlStateValueOn);
     [settings.window close];
+    if (!reopened) {
+        assert([NSApp sendAction:NSSelectorFromString(@"showTorrents:") to:app from:nil]);
+        assert(tabs.segmentCount == 2 && tabs.selectedSegment == 1 && editor.hiddenOrHasHiddenAncestor);
+        assert(button(window.contentView,@"Open Torrent…"));
+        tabs.selectedSegment = 0;
+        assert([tabs sendAction:tabs.action to:tabs.target]);
+        assert(tabs.segmentCount == 1 && !editor.hiddenOrHasHiddenAncestor);
+    }
     submit(editor,@"Find music Aurora");
     assert(editor.stringValue.length == 0);
 
@@ -72,6 +80,14 @@ static void exercise(BOOL reopened) {
             assert(button(row,@"Play"));
             NSButton *save = button(row,@"Save to aLLMedia");
             if (reopened) {
+                if (tabs.segmentCount != 3) return;
+                assert(tabs.selectedSegment == 0 && [[tabs labelForSegment:2] isEqual:@"Torrents"]);
+                tabs.selectedSegment = 2;
+                assert([tabs sendAction:tabs.action to:tabs.target]);
+                assert(button(window.contentView,@"Show in Finder").enabled);
+                tabs.selectedSegment = 0;
+                assert([tabs sendAction:tabs.action to:tabs.target]);
+                assert(tabs.segmentCount == 3 && !editor.hiddenOrHasHiddenAncestor);
                 assert(!save && track[@"uid"]);
                 submit(editor,@"What should I try?");
                 step = 2;

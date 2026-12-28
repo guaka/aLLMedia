@@ -1,0 +1,3 @@
+- [x] 1.1 Add a dedicated tab and move the Archive checkbox to Search.
+- [x] 1.2 Preserve active transfers and detect downloaded media on launch.
+- [x] 1.3 Exercise navigation and restoration in native tests.

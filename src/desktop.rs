@@ -120,19 +120,22 @@ impl Desktop {
                 Some(Library::models(&self.library,action,data["id"].as_str().unwrap_or_default())),
             "start" | "add" => {
                 let mut added = 0;
+                let mut downloads = None;
                 if data["action"] == "add" {
                     let paths: Vec<std::path::PathBuf> = serde_json::from_value(data["paths"].clone()).ok()?;
                     added = self.library.lock().ok()?.add_paths(&paths, data["kind"].as_str()?).ok()?;
                 } else if let Some(root) = crate::storage::data_root() {
                     // The scanner skips hidden partial transfers, torrent metadata and symlinks.
                     let folder = root.join("Torrents");
-                    if folder.is_dir() {
-                        let _ = self.library.lock().ok()?.add_paths(&[folder], "any");
+                    if folder.is_dir() && self.library.lock().ok()?
+                        .add_paths(std::slice::from_ref(&folder), "any").unwrap_or(0) > 0 {
+                        downloads = Some(folder);
                     }
                 }
                 self.reload()?;
                 let mut response = self.local(&Plan::parse("",None))?;
                 response["added"] = json!(added);
+                if let Some(folder) = downloads { response["torrentDownloads"] = json!(folder); }
                 response["model"] = self.library.lock().ok()?.status()["model"].clone();
                 Some(response)
             }

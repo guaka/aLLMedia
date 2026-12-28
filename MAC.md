@@ -33,7 +33,9 @@ Search again after connecting. **Play** streams Plex tracks to your Mac or lets 
 
 Try **Find the movie Big Buck Bunny**. Use **Internet Archive ↗** to review the item and its license. Select **Torrent…** to see transfer options. Check that you have permission to download and, separately, to share. Peers and trackers can see your IP address.
 
-**Library → BitTorrent…** opens the transfer controls. You can also drop a `.torrent` file or paste a magnet link in chat. Choose the built-in downloader or your default torrent app. Sharing in aLLMedia starts only if you select the upload checkbox. Leave the app running while downloading. After completion, use **Show in Finder** or search your local library. External clients have their own sharing settings.
+**Library → Torrents** opens a tab next to your chats. You can also drop a `.torrent` file or paste a magnet link in chat. Choose the built-in downloader or your default torrent app. Sharing in aLLMedia starts only if you select the upload checkbox. External clients have their own sharing settings.
+
+Switch back to chat with ⌘W. An empty Torrents tab disappears when you leave it. During a transfer it stays available and shows progress. Leave the app running while downloading. The tab returns on launch if the library finds downloaded media. Use **Show in Finder** or search your local library. To disable Internet Archive searches, open **Settings → Search**.
 
 ## Add and play your files
 

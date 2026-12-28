@@ -238,11 +238,8 @@ static void checkSettings(void) {
     AMConnection *plex = [app valueForKey:@"plexConnection"];
     AMConnection *assistant = [app valueForKey:@"assistantConnection"];
     NSTabView *sections = [app valueForKey:@"settingsTabs"];
-    assert(sections.numberOfTabViewItems == 5 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
-    [sections selectTabViewItemWithIdentifier:@"BitTorrent"];
-    assert([[app valueForKey:@"torrentBar"] window] == panel);
-    assert(![[app valueForKey:@"torrentStop"] isEnabled]);
-    assert(![[app valueForKey:@"torrentReveal"] isEnabled]);
+    assert(sections.numberOfTabViewItems == 4 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    assert(![app valueForKey:@"torrentPage"]);
     plexStatus = @{@"music":@YES};
     [sections selectTabViewItemWithIdentifier:@"Plex"];
     NSTextField *status = [plex valueForKey:@"status"];
