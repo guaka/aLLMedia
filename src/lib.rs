@@ -1,3 +1,4 @@
+pub use inference::setup_if_missing;
 mod inference;
 use inference::{words, Kind, Search};
 use rusqlite::{params, Connection};

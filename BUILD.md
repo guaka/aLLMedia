@@ -4,24 +4,22 @@ Build 0.1.3 from this checkout. For the [previous 0.1.2 release](https://github.
 
 ## Run the application from source
 
-Use Node 24, npm, Rust 1.85 or later with Cargo, and a C compiler for bundled SQLite. Install Apple Command Line Tools to build on macOS. IMDb lookups and Project Gutenberg downloads require `/usr/bin/curl` at runtime. Work in the project root.
+Use Rust 1.85 or later with Cargo, and a C compiler for bundled SQLite. Install Apple Command Line Tools to build on macOS. IMDb lookups and Project Gutenberg downloads require `/usr/bin/curl` at runtime. Work in the project root.
 
 ```sh
-npm ci
-npm run build
-cargo build --locked --release
-./target/release/media-finder
+cargo run --release --locked
 ```
 
-Build the web interface first because Rust embeds files from `dist/`. Repeat both builds after UI edits. The executable starts a loopback service and prints a private URL. See [README](README.md) for indexing and tests.
+Cargo embeds the checked-in interface. For interface edits, use Node 24, run `npm ci` and `npm run build`, and commit the updated files in `dist/`. The executable starts a loopback service and prints a private URL. See [README](README.md) for indexing and tests.
 
-On Linux x86-64 or Apple Silicon, run `sh scripts/setup.sh` before starting the service for optional local inference. This downloads and verifies the model and runtime. On Mac, `sh "Start aLLMedia.command"` also builds and starts the browser-based app and checks inference. Intel Macs use keywords.
+On Linux x86-64 and Apple Silicon, source builds automatically download and verify Qwen and its runtime on first launch. Set `MEDIA_FINDER_KEYWORDS_ONLY=1` to skip this step. On Mac, `sh "Start aLLMedia.command"` also builds and starts the browser-based app and uses the same automatic setup. Intel Macs use keywords.
 
 ## Package the Mac app
 
 The packager expects both macOS release binaries, the Apple Silicon llama.cpp archive, Qwen weights, and Python 3.11 or later. macOS uses the built-in `codesign` tool. Cross-builds use `rcodesign` (tested with 0.29.0). The following commands target an Apple Silicon build host with Rust installed via rustup. The original 0.1.3 release was cross-compiled on Linux. GitHub Actions builds on macOS. Interactive launch testing remains manual.
 
 ```sh
+# Frontend dependencies are needed only when editing the interface.
 npm ci
 npm run build
 sh scripts/setup.sh
@@ -59,6 +57,7 @@ Use a dedicated branch and open a draft pull request against `main`. The CI work
 To reproduce the Linux job with Node 24 and Rust installed, run the following in a clean checkout.
 
 ```sh
+# Frontend dependencies are needed only when editing the interface.
 npm ci
 npx --no-install playwright install --with-deps chromium
 npm run ci

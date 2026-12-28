@@ -10,12 +10,10 @@ The Rust library handles local search, file access and model validation. The Sve
 
 ## Run
 
-Use a trusted checkout on Linux with Node 24, npm, Rust 1.85+ and a C compiler. IMDb and Project Gutenberg use `/usr/bin/curl`. For local inference install curl, GNU coreutils, tar, util-linux and Bubblewrap with user namespaces enabled. No root privileges are needed to run the app.
+Use a trusted checkout on Linux with Rust 1.85+ and a C compiler. IMDb and Project Gutenberg use `/usr/bin/curl`. For local inference install curl, GNU coreutils, tar, util-linux and Bubblewrap with user namespaces enabled. No root privileges are needed to run the app.
 
 ```sh
-npm ci
-./scripts/setup.sh
-npm start
+cargo run --release --locked
 ```
 
 Open the full private link printed in the terminal on the same laptop. Try “Find the movie Dune” in the sample library. Follow up with “the book instead”. The composer shows model availability, and local results indicate which method ran. Stop the service with Ctrl+C. Skip setup for keyword-only use.

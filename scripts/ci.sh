@@ -7,6 +7,7 @@ if [ -z "${CHROMIUM:-}" ]; then
   export CHROMIUM
 fi
 npm run build
+git diff --exit-code -- dist/
 cargo test --release --locked
 cargo build --release --locked
 for check in check-drop check check-reader check-player check-saved; do
