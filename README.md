@@ -45,6 +45,10 @@ The footer shows the selected model. Settings lists 16 models newest first. Down
 
 Model downloads come from Hugging Face and live in `~/Library/Application Support/aLLMedia/Models/`. A source build also fetches the pinned llama.cpp runtime from GitHub if missing. The packaged model stays in the app bundle.
 
+## Run on a NAS
+
+The [CLI and web interface](nas/README.md) serve read-only media folders on Linux or macOS.
+
 ## Try it
 
 - Click **Add Files…** or drag files or folders into the window. Try “Find the movie Dune”, “the book instead” and “Tell me about the first result”.

@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src/**
+!scripts/**
+!nas/Cargo.toml
+!nas/Cargo.lock
+!nas/src/**
+!nas/web/**

@@ -160,6 +160,9 @@ struct Query {
     kind: Kind,
 }
 fn results(db: &Connection, kind: Kind, title: &str) -> Vec<Value> {
+    result_page(db, kind, title, 0, 100)
+}
+fn result_page(db: &Connection, kind: Kind, title: &str, offset: usize, limit: usize) -> Vec<Value> {
     let k = serde_json::to_value(kind).unwrap();
     let tokens = words(title);
     let mut stmt=db.prepare("SELECT kind,title,detail,playable.cap FROM media LEFT JOIN playable ON media.rowid=playable.id WHERE (?1='any' OR kind=?1) AND media.rowid NOT IN (SELECT id FROM saved) ORDER BY title COLLATE NOCASE").unwrap();
@@ -178,7 +181,8 @@ fn results(db: &Connection, kind: Kind, title: &str) -> Vec<Value> {
             let text = format!("{t} {d}").to_lowercase();
             tokens.iter().all(|w| text.contains(w))
         })
-        .take(100)
+        .skip(offset)
+        .take(limit)
         .map(|(kind, title, detail,id)| json!({"kind":kind,"title":title,"detail":detail,"media":id}))
         .collect()
 }
@@ -221,6 +225,38 @@ pub struct Library {
     model: Option<&'static Model>,
 }
 impl Library {
+    /// An empty local index with no model selection or online lookups.
+    pub fn local_index() -> Self {
+        Self { db: catalog(), model: None }
+    }
+
+    /// Local-only browsing for headless clients. No model or catalog routing.
+    pub fn browse(&self, kind: &str, query: &str, offset: usize) -> Option<Value> {
+        if query.len() > 320 || query.chars().any(char::is_control) { return None; }
+        let kind: Kind = serde_json::from_value(json!(kind)).ok()?;
+        let mut rows = result_page(&self.db, kind, query, offset, 101);
+        let more = rows.len() > 100;
+        rows.truncate(100);
+        Some(json!({"items":rows, "more":more}))
+    }
+
+    /// Open the checked descriptor, never a path supplied by a web client.
+    #[cfg(unix)]
+    pub fn stream(&self, cap: &str) -> Option<(fs::File, &'static str, u64)> {
+        use std::io::{Read, Seek};
+        let (path, mut file, size) = self.source(cap)?;
+        let mut header = [0; 12];
+        file.read_exact(&mut header).ok()?;
+        let ext = Path::new(&path).extension()?.to_str()?.to_ascii_lowercase();
+        let mime = match ext.as_str() {
+            "epub" if header.starts_with(b"PK\x03\x04") => "application/epub+zip",
+            "pdf" if header.starts_with(b"%PDF-") => "application/pdf",
+            _ if valid_media_header(&path, &header) => media_mime(&header)?,
+            _ => return None,
+        };
+        file.rewind().ok()?;
+        Some((file, mime, size))
+    }
     pub fn load(args: Vec<String>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut library = Self::load_for_desktop(args)?;
         library.model = models::selected();
