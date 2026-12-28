@@ -27,12 +27,12 @@ static NSImageView *resultIcon(NSDictionary *data) {
 }
 
 // Let the text column fill the row before truncating either label.
-static NSStackView *resultLabels(NSTextField *title, NSTextField *detail) {
+static NSStackView *resultLabels(NSControl *title, NSTextField *detail) {
     NSStackView *labels = stack(@[title,detail],YES,3);
-    for (NSTextField *field in @[title,detail]) {
+    detail.toolTip = detail.stringValue;
+    for (NSControl *field in @[title,detail]) {
         [field.widthAnchor constraintEqualToAnchor:labels.widthAnchor].active = YES;
         [field setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
-        field.toolTip = field.stringValue;
     }
     [labels setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [labels setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];

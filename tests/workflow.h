@@ -89,6 +89,8 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         return @{@"plan":@{@"term":message,@"kind":@"any",@"private":data[@"private"]}};
     }
     if ([action isEqual:@"search"]) {
+        if ([data[@"plan"][@"term"] isEqual:@"aphex twin"])
+            return @{@"items":@[],@"providers":@[@"Plex"]};
         if ([data[@"plan"][@"term"] isEqual:@"Missing"]) return @{@"items":@[],@"providers":@[]};
         if ([data[@"plan"][@"plex_only"] boolValue])
             return @{@"items":@[],@"providers":[data[@"plan"][@"private"] boolValue] ? @[] : @[@"Plex"]};
@@ -98,6 +100,10 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
     }
     if ([action isEqual:@"providerSearch"]) {
         assert(![data[@"plan"][@"private"] boolValue] && [data[@"provider"] isEqual:@"Plex"]);
+        if ([data[@"plan"][@"term"] isEqual:@"aphex twin"])
+            return @{@"source":@"Plex",@"items":@[
+                @{@"source":@"Plex",@"title":@"First",@"detail":@"Aphex Twin",@"track":@"11"},
+                @{@"source":@"Plex",@"title":@"Second",@"detail":@"Aphex Twin",@"track":@"12"}]};
         if (![data[@"plan"][@"plex_only"] boolValue])
             return @{@"source":@"Plex",@"items":@[@{@"source":@"Plex",@"track":@"stream",
                 @"version":@1,@"title":@"Blue"}]};
@@ -338,7 +344,7 @@ static void checkWorkflow(void) {
     NSStackView *pdf = view(1), *song = view(2), *video = view(4);
     assert([[pdf.arrangedSubviews.lastObject title] isEqual:@"Read PDF"]);
     assert(song.arrangedSubviews.count == 5 && video.arrangedSubviews.count == 3);
-    assert([[video.arrangedSubviews.lastObject title] isEqual:@"Watch"]);
+    assert([[video.arrangedSubviews.lastObject accessibilityLabel] isEqual:@"Watch “Film”"]);
 
     void (^send)(NSString *) = ^(NSString *text) {
         editor.stringValue = text;
@@ -435,6 +441,19 @@ static void checkWorkflow(void) {
     assert(table.numberOfRows == 3);
     send(@"play the second one");
     assert([app.selections.lastObject isEqual:@"2"]);
+    send(@"aphex twin");
+    awaitResult(^BOOL{ return [tab.turns.lastObject[@"answer"] containsString:@"2 tracks by Aphex Twin on Plex"]; });
+    assert([tab.turns.lastObject[@"answer"] containsString:@"First"]);
+    NSStackView *trackRow = view(2);
+    NSStackView *labels = (NSStackView *)trackRow.arrangedSubviews[1];
+    AMButton *title = (AMButton *)labels.arrangedSubviews.firstObject;
+    AMButton *icon = (AMButton *)trackRow.arrangedSubviews.lastObject;
+    assert([title.title isEqual:@"First"] && !title.bordered && icon.image && !icon.title.length);
+    assert(title.payload == icon.payload && title.action == icon.action);
+    [title performClick:nil];
+    assert([app.selections.lastObject isEqual:@"11"]);
+    send(@"play the second one");
+    assert([app.selections.lastObject isEqual:@"12"]);
     window.delegate = nil;
     [window close];
     puts("PASS offline library, chat, catalog, save, playback selection and model lifecycle");

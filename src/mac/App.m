@@ -87,6 +87,7 @@ static NSView *spacer(void) {
 
 #import "Chats.h"
 #import "ResultRow.h"
+#import "SearchReply.h"
 #import "Connections.h"
 @interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTabViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @end
@@ -137,6 +138,21 @@ static NSView *spacer(void) {
     b.payload = data;
     [b setContentHuggingPriority:800 forOrientation:NSLayoutConstraintOrientationHorizontal];
     return b;
+}
+
+- (AMButton *)playButton:(NSDictionary *)item {
+    NSString *action = item[@"track"] || [item[@"kind"] isEqual:@"music"] ? @"Play" : @"Watch";
+    AMButton *button = [self button:@"" action:@selector(playRow:) data:item];
+    button.image = [NSImage imageWithSystemSymbolName:@"play.circle.fill" accessibilityDescription:action];
+    button.imagePosition = NSImageOnly;
+    button.bordered = NO;
+    button.imageScaling = NSImageScaleProportionallyUpOrDown;
+    button.contentTintColor = NSColor.controlAccentColor;
+    button.toolTip = [NSString stringWithFormat:@"%@ “%@”",action,item[@"title"]];
+    [button setAccessibilityLabel:button.toolTip];
+    [button.widthAnchor constraintEqualToConstant:32].active = YES;
+    [button.heightAnchor constraintEqualToConstant:32].active = YES;
+    return button;
 }
 
 - (NSButton *)sendButton {
@@ -839,10 +855,10 @@ static NSView *spacer(void) {
             else if (!r) turn[@"answer"] = @"I couldn’t check your Plex connection.";
             else if (![r[@"providers"] containsObject:@"Plex"])
                 turn[@"answer"] = @"Connect your server in Settings → Plex, then ask me again.";
-        } else if (r && complete) {
-            turn[@"answer"] = items.count ? [NSString stringWithFormat:@"I found %lu %@ on this Mac for “%@”.",
-                (unsigned long)items.count, items.count == 1 ? @"match" : @"matches",plan[@"term"]] :
-                [NSString stringWithFormat:@"I couldn’t find “%@” on this Mac.",plan[@"term"]];
+        } else if (complete) {
+            BOOL private = [plan[@"private"] boolValue] || self->_private.state == NSControlStateValueOn;
+            turn[@"answer"] = !r ? @"I couldn’t check your library. Could you try again?" :
+                searchReply(turn,private);
         }
         if (self->_tab == tab) [self render];
         if (complete) complete();
@@ -886,13 +902,9 @@ static NSView *spacer(void) {
                 group[@"text"] = r ? [NSString stringWithFormat:@"%@ · %lu results",r[@"source"],(unsigned long)items.count]
                     : [NSString stringWithFormat:@"%@ lookup unavailable",k.capitalizedString];
                 group[@"items"] = items;
-                if (plex) {
-                    if (!r) turn[@"answer"] = @"I couldn’t reach Plex. Check your server in Settings → Plex and try again.";
-                    else if (!items.count) turn[@"answer"] = [NSString stringWithFormat:@"I couldn’t find “%@” on Plex. Try another title or artist.",plan[@"term"]];
-                    else turn[@"answer"] = [NSString stringWithFormat:@"I found %lu %@ matching “%@” on Plex. %@",
-                        (unsigned long)items.count, items.count == 1 ? @"track" : @"tracks",plan[@"term"],
-                        items.count == 1 ? @"Say “play the first one” to listen." : @"Which one would you like to play?"];
-                }
+                group[@"source"] = r[@"source"] ?: k;
+                group[@"failed"] = @(!r);
+                turn[@"answer"] = searchReply(turn,NO);
                 if (tab.plan == plan) [tab.remote addObjectsFromArray:items];
                 if (self->_tab == tab) [self render];
             }];
@@ -975,15 +987,30 @@ static NSView *spacer(void) {
     NSString *detail = data[@"detail"] ?: @"";
     if (data[@"uid"]) detail = [detail stringByAppendingString:@" · Saved"];
     if ([data[@"source"] isEqual:@"YouTube"] && local) detail = [detail stringByAppendingString:@" · In your library"];
-    NSTextField *title = label(data[@"title"],15,NSFontWeightMedium);
-    title.toolTip = data[@"title"];
+    NSControl *title;
+    NSDictionary *song = data[@"track"] ? data :
+        ([local[@"kind"] isEqual:@"music"] && local[@"media"] ? local : nil);
+    if (song) {
+        AMButton *link = [self button:data[@"title"] action:@selector(playRow:) data:song];
+        link.bordered = NO;
+        link.alignment = NSTextAlignmentLeft;
+        link.font = [NSFont systemFontOfSize:15 weight:NSFontWeightMedium];
+        link.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+        [link setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
+        link.toolTip = [NSString stringWithFormat:@"Play “%@”",data[@"title"]];
+        [link setAccessibilityLabel:link.toolTip];
+        title = link;
+    } else {
+        title = label(data[@"title"],15,NSFontWeightMedium);
+        title.toolTip = data[@"title"];
+    }
     NSTextField *sub = label(detail,12,NSFontWeightRegular);
     sub.textColor = NSColor.secondaryLabelColor;
     NSStackView *line = stack(@[image,resultLabels(title,sub)],NO,9);
     if (data[@"archive"]) {
         [line addArrangedSubview:[self button:@"Torrent…" action:@selector(archiveTorrent:) data:data[@"archive"]]];
     } else if (data[@"track"]) {
-        [line addArrangedSubview:[self button:@"Play" action:@selector(playRow:) data:data]];
+        [line addArrangedSubview:[self playButton:data]];
     } else if ([local[@"kind"] isEqual:@"book"]) {
         if (local[@"pg"] || [local[@"detail"] isEqual:@"EPUB"])
             [line addArrangedSubview:[self button:@"Read EPUB" action:@selector(read:) data:local]];
@@ -993,7 +1020,7 @@ static NSView *spacer(void) {
         if (!local[@"uid"]) [line addArrangedSubview:[self button:@"Save to aLLMedia" action:@selector(keep:) data:local]];
         BOOL music = [local[@"kind"] isEqual:@"music"];
         if (music) [line addArrangedSubview:[self button:@"Save a Copy…" action:@selector(exportAudio:) data:local]];
-        [line addArrangedSubview:[self button:music ? @"Play" : @"Watch" action:@selector(playRow:) data:local]];
+        [line addArrangedSubview:[self playButton:local]];
     } else if (data[@"pg"]) {
         [line addArrangedSubview:[self button:@"Download EPUB" action:@selector(keep:) data:data]];
     }
@@ -1209,15 +1236,21 @@ static NSView *spacer(void) {
     NSMutableArray *choices = [NSMutableArray array];
     NSInteger current = -1;
     NSArray *source = _tab.matches ?: _library;
-    if ([_tab.plan[@"plex_only"] boolValue]) {
-        if (_private.state == NSControlStateValueOn) return @"Local only is on. I didn’t contact Plex.";
-        if (![command isEqual:@"select"] || !_tab.remote.count) return @"Choose a Plex track from the results, or search Plex again.";
+    NSArray *tracks = nil;
+    if (!source.count && [command isEqual:@"select"]) {
+        for (NSDictionary *turn in _tab.turns.reverseObjectEnumerator) {
+            if (turn[@"plan"] == _tab.plan && _tab.plan) { tracks = suggestedTracks(turn); break; }
+        }
+    }
+    if ([_tab.plan[@"plex_only"] boolValue] || tracks.count) {
+        if (_private.state == NSControlStateValueOn) return @"Local only is on. I didn’t contact the server.";
+        if (!tracks.count) return @"Choose a Plex track from the results, or search Plex again.";
         NSInteger index = [route[@"index"] integerValue];
-        if (index == -1) index = _tab.remote.count;
-        if (index < 1 || index > (NSInteger)_tab.remote.count) return @"Choose a track number from the Plex results.";
-        NSDictionary *item = _tab.remote[index-1];
+        if (index == -1) index = tracks.count;
+        if (index < 1 || index > (NSInteger)tracks.count) return @"Choose a track number from the results.";
+        NSDictionary *item = tracks[index-1];
         [self play:item];
-        return [NSString stringWithFormat:@"I’ll play “%@” from Plex.",item[@"title"]];
+        return [NSString stringWithFormat:@"I’ll play “%@” from %@.",item[@"title"],item[@"source"]];
     }
     if (music && ![@[@"music",@"any"] containsObject:_tab.plan[@"kind"] ?: @""]) source = _library;
     for (NSDictionary *item in source) {

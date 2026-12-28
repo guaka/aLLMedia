@@ -1,0 +1,3 @@
+- [x] 1.1 Summarize returned sources and support numbered track selection.
+- [x] 1.2 Use accessible playback icons and clickable song titles.
+- [x] 1.3 Exercise live result controls and restored chats in native tests.

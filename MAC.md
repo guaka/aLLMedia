@@ -21,7 +21,7 @@ Open **aLLMedia → Settings…** (⌘,). In **Plex**, choose **Sign in to Plex�
 
 Opening the Plex tab checks the saved server for a music library unless **Local only** is on. Expand **Connection details** to copy the server address or change the connection. A failed check leaves your settings intact.
 
-Enter `Aphex Twin plex` in the chat on the right to search just Plex. Exact artist and album matches show up to ten tracks from that artist or album. Say `play the second one` to start that track.
+Enter `Aphex Twin plex` in the chat on the right to search just Plex. Exact artist and album matches show up to ten tracks from that artist or album. Click a playable song title or its play icon to listen. When chat suggests a group of tracks, you can also say `play the second one`.
 
 Allow Local Network access if macOS asks. Verify the selected address before signing in. If the server is missing, click the refresh arrow or enter its address manually. Bonjour discovery works on the same local network.
 

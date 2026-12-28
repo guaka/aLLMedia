@@ -4,7 +4,8 @@
 #include <assert.h>
 
 static NSButton *button(NSView *view, NSString *title) {
-    if ([view isKindOfClass:NSButton.class] && [[(NSButton *)view title] isEqual:title])
+    if ([view isKindOfClass:NSButton.class] && ([[(NSButton *)view title] isEqual:title] ||
+        ([title isEqual:@"Play"] && ![(NSButton *)view title].length && [(NSButton *)view action] == NSSelectorFromString(@"playRow:"))))
         return (NSButton *)view;
     for (NSView *child in view.subviews) {
         NSButton *match = button(child,title);
@@ -69,7 +70,10 @@ static void exercise(BOOL reopened) {
             NSDictionary *track = turn[@"items"][0];
             assert([track[@"title"] containsString:@"Aurora"] && track[@"media"]);
             NSView *row = [table viewAtColumn:0 row:table.numberOfRows-1 makeIfNecessary:YES];
-            assert(button(row,@"Play"));
+            NSButton *play = button(row,@"Play");
+            assert(play.image && !play.title.length && [play.accessibilityLabel containsString:@"Aurora"]);
+            NSButton *title = button(row,track[@"title"]);
+            assert(title && title.action == play.action && title.target == play.target);
             NSButton *save = button(row,@"Save to aLLMedia");
             if (reopened) {
                 assert(!save && track[@"uid"]);
