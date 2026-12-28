@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Library · aLLMedia</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <strong><span class="mark" aria-hidden="true">▮▮╱</span>aLLMedia</strong>
+    <span class="badge">Read-only</span>
+    <button id="manage">Folders</button>
+  </div></header>
+  <main class="wrap">
+    <section class="intro">
+      <div><h1>Library</h1><p id="count" aria-live="polite">Connecting…</p></div>
+      <input id="query" type="search" aria-label="Search library" placeholder="Search titles and formats" maxlength="160">
+    </section>
+    <nav id="categories" aria-label="Media type"></nav>
+    <p id="error" role="alert"></p>
+    <section id="results" aria-label="Library items"></section>
+    <div id="empty" hidden><h2></h2><p></p><button id="add">Add folder</button></div>
+    <footer><button id="prev" hidden>Previous</button><button id="next" hidden>Next</button></footer>
+  </main>
+  <dialog id="folders">
+    <div class="bar"><h2>Library folders</h2><button class="close">Close</button></div>
+    <p>Changes apply to this server session. Removing a folder leaves its files untouched.</p>
+    <section id="sources"></section>
+    <button id="refresh">Rescan library</button>
+    <hr>
+    <h3>Add a folder</h3>
+    <p id="hint">Start the server with <code>--browse /path</code> to allow folder selection.</p>
+    <div id="picker">
+      <select aria-label="Approved root" id="root"></select>
+      <p class="bar"><button id="up">Up</button><span id="path"></span></p>
+      <section id="children"></section>
+      <button class="primary" id="choose">Add this folder</button>
+    </div>
+    <p id="notice" role="status"></p>
+  </dialog>
+  <dialog id="player">
+    <div class="bar"><h2 id="title"></h2><button class="close">Close</button></div>
+    <div id="stage"></div>
+    <a id="download" download>Download file</a>
+  </dialog>
+</body>
+</html>
