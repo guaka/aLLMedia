@@ -52,7 +52,7 @@ jobs:
         - language: rust
           build-mode: none
         - language: swift
-          build-mode: autobuild
+          build-mode: manual
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'
         # Use `c-cpp` to analyze code written in C, C++ or both
         # Use 'java-kotlin' to analyze code written in Java, Kotlin or both
@@ -84,22 +84,21 @@ jobs:
         # For more details on CodeQL's query packs, refer to: https://docs.github.com/en/code-security/code-scanning/automatically-scanning-your-code-for-vulnerabilities-and-errors/configuring-code-scanning#using-queries-in-ql-packs
         # queries: security-extended,security-and-quality
 
-    # If the analyze step fails for one of the languages you are analyzing with
-    # "We were unable to automatically build your code", modify the matrix above
-    # to set the build mode to "manual" for that language. Then modify this step
-    # to build your code.
-    # ℹ️ Command-line programs to run using the OS shell.
-    # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-    - name: Run manual build steps
-      if: matrix.build-mode == 'manual'
-      shell: bash
+    - name: Compile the standalone macOS playback check
+      if: matrix.language == 'swift'
+      run: swiftc tests/desktop/plex.swift -o "$RUNNER_TEMP/plex-check"
+
+    - name: Build the iOS app and UI tests when present
+      if: matrix.language == 'swift' && hashFiles('mobile/ios/project.yml') != ''
+      working-directory: mobile/ios
       run: |
-        echo 'If you are using a "manual" build mode for one or more of the' \
-          'languages you are analyzing, replace this with the commands to build' \
-          'your code, for example:'
-        echo '  make bootstrap'
-        echo '  make release'
-        exit 1
+        rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+        command -v xcodegen || brew install xcodegen
+        sh build-core.sh
+        xcodegen generate
+        xcodebuild build-for-testing -scheme aLLMedia \
+          -destination 'generic/platform=iOS Simulator' \
+          -derivedDataPath "$RUNNER_TEMP/CodeQLDerivedData" ARCHS=arm64
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
