@@ -65,7 +65,10 @@ static BOOL savedLocalOnly(id state) {
 static NSDictionary *chatSnapshot(NSArray<AMSearchTab *> *tabs, AMSearchTab *active, BOOL localOnly) {
     NSMutableArray *chats = [NSMutableArray array];
     for (AMSearchTab *tab in tabs) {
-        [chats addObject:@{@"turns":chatHistory(tab.turns), @"draft":tab.draft ?: @"",
+        NSString *draft = tab.draft ?: @"";
+        if ([[draft stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString
+                hasPrefix:@"magnet:"]) draft = @"";
+        [chats addObject:@{@"turns":chatHistory(tab.turns), @"draft":draft,
                            @"scroll":@(tab.origin.y)}];
     }
     return @{@"tabs":chats, @"selected":@([tabs indexOfObjectIdenticalTo:active]), @"localOnly":@(localOnly)};

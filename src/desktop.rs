@@ -9,6 +9,7 @@ pub struct Desktop {
     pub library: Mutex<Library>,
     saved: Mutex<Vec<Value>>,
     providers: Mutex<(u64, Arc<Providers>)>,
+    torrents: crate::torrents::Transfers,
 }
 
 fn matches(item: &Value, plan: &Plan) -> bool {
@@ -44,6 +45,7 @@ impl Desktop {
             library: Mutex::new(library),
             saved: Mutex::new(Vec::new()),
             providers: Mutex::new((0, Arc::new(Providers::load()))),
+            torrents: Default::default(),
         }
     }
 
@@ -121,6 +123,12 @@ impl Desktop {
                 if data["action"] == "add" {
                     let paths: Vec<std::path::PathBuf> = serde_json::from_value(data["paths"].clone()).ok()?;
                     added = self.library.lock().ok()?.add_paths(&paths, data["kind"].as_str()?).ok()?;
+                } else if let Some(root) = crate::storage::data_root() {
+                    // The scanner skips hidden partial transfers, torrent metadata and symlinks.
+                    let folder = root.join("Torrents");
+                    if folder.is_dir() {
+                        let _ = self.library.lock().ok()?.add_paths(&[folder], "any");
+                    }
                 }
                 self.reload()?;
                 let mut response = self.local(&Plan::parse("",None))?;
@@ -137,6 +145,11 @@ impl Desktop {
                 Some(result)
             }
             "providerSettings" => Providers::settings(data),
+            "archiveSearch" => crate::archive::search(&plan()?),
+            "torrentPrepare" => self.torrents.prepare(data),
+            "torrentExternal" => self.torrents.external(),
+            "torrentRun" => self.torrents.run(data["seed"]==true),
+            "torrentStatus" => self.torrents.status(data["stop"]==true),
             "providerSave" => {
                 let mut current = self.providers.lock().ok()?;
                 let result = Providers::settings(data)?;
@@ -213,6 +226,7 @@ mod tests {
             let plan = &turn["plan"];
             let results = app.action(&json!({"action":"search","plan":plan})).unwrap();
             assert_eq!(results["items"], json!([]));
+            assert!(app.action(&json!({"action":"archiveSearch","plan":plan})).is_none());
             assert!(results["play"].is_null());
             assert!(app.action(&json!({"action":"catalog","plan":plan,"kind":"music"})).is_none());
             if private {

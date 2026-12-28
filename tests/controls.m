@@ -211,7 +211,11 @@ static void checkSettings(void) {
     AMConnection *plex = [app valueForKey:@"plexConnection"];
     AMConnection *assistant = [app valueForKey:@"assistantConnection"];
     NSTabView *sections = [app valueForKey:@"settingsTabs"];
-    assert(sections.numberOfTabViewItems == 4 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    assert(sections.numberOfTabViewItems == 5 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    [sections selectTabViewItemWithIdentifier:@"BitTorrent"];
+    assert([[app valueForKey:@"torrentBar"] window] == panel);
+    assert(![[app valueForKey:@"torrentStop"] isEnabled]);
+    assert(![[app valueForKey:@"torrentReveal"] isEnabled]);
     [sections selectTabViewItemWithIdentifier:@"Plex"];
     assert(plex.view.window == panel && assistant.view.window == nil);
     assert(![[plex valueForKey:@"remove"] isHidden] && [[assistant valueForKey:@"remove"] isHidden]);
@@ -234,6 +238,9 @@ static void checkSettings(void) {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        AMSearchTab *privateDraft = [AMSearchTab new];
+        privateDraft.draft = @" magnet:?xt=urn:btih:example";
+        assert([chatSnapshot(@[privateDraft],privateDraft,NO)[@"tabs"][0][@"draft"] isEqual:@""]);
         checkDiscovery();
         checkPDF();
         checkSettings();

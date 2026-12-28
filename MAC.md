@@ -27,6 +27,12 @@ On a trusted home network, you can enter just `homeassistant.local` or a local I
 
 Search again after connecting. **Play** streams Plex tracks to your Mac or lets you choose a Music Assistant player. **Local only** skips both services. Use **Disconnect** in Settings to remove a saved connection.
 
+## Internet Archive and BitTorrent
+
+Try **Find the movie Big Buck Bunny**. Use **Internet Archive ↗** to review the item and its license. Select **Torrent…** to see transfer options. Check that you have permission to download and, separately, to share. Peers and trackers can see your IP address.
+
+**Library → BitTorrent…** opens the transfer controls. You can also drop a `.torrent` file or paste a magnet link in chat. Choose the built-in downloader or your default torrent app. Sharing in aLLMedia starts only if you select the upload checkbox. Leave the app running while downloading. After completion, use **Show in Finder** or search your local library. External clients have their own sharing settings.
+
 ## Add and play your files
 
 Choose **Add Files…** (⌘O) or drop files or folders onto the window. You can add more without clearing the conversation. These files stay available for the session. Use **Save to aLLMedia** on supported audio or video to keep a separate copy in the app after quitting. Saved files can be up to 16 GiB each and live under `~/Library/Application Support/aLLMedia/Media/`. Allow enough disk space for the copy. The app leaves the original in place and remembers where you stopped playing the saved copy.
