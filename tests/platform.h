@@ -75,9 +75,14 @@ static NSModalResponse (^dialog)(NSAlert *);
 + (instancetype)standardUserDefaults;
 @end
 @implementation TestDefaults
-static BOOL skipArchive;
-- (BOOL)boolForKey:(NSString *)key { assert([key isEqual:@"SkipArchive"]); return skipArchive; }
-- (void)setBool:(BOOL)value forKey:(NSString *)key { assert([key isEqual:@"SkipArchive"]); skipArchive = value; }
+static NSMutableDictionary *preferences;
+- (BOOL)boolForKey:(NSString *)key { @synchronized(TestDefaults.class) { return [preferences[key] boolValue]; } }
+- (void)setBool:(BOOL)value forKey:(NSString *)key {
+    @synchronized(TestDefaults.class) {
+        if (!preferences) preferences = [NSMutableDictionary dictionary];
+        preferences[key] = @(value);
+    }
+}
 + (instancetype)standardUserDefaults { return [self new]; }
 - (NSString *)stringForKey:(NSString *)key { return nil; }
 - (void)setObject:(id)value forKey:(NSString *)key {

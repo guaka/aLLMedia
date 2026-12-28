@@ -238,7 +238,21 @@ static void checkSettings(void) {
     AMConnection *plex = [app valueForKey:@"plexConnection"];
     AMConnection *assistant = [app valueForKey:@"assistantConnection"];
     NSTabView *sections = [app valueForKey:@"settingsTabs"];
-    assert(sections.numberOfTabViewItems == 4 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    assert(sections.numberOfTabViewItems == 5 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    [sections selectTabViewItemWithIdentifier:@"Modules"];
+    NSStackView *modules = (NSStackView *)findView(sections.selectedTabViewItem.view,NSStackView.class);
+    assert(modules.arrangedSubviews.count == 9);
+    for (NSStackView *row in [modules.arrangedSubviews subarrayWithRange:NSMakeRange(1,8)]) {
+        NSSwitch *toggle = (NSSwitch *)row.arrangedSubviews.lastObject;
+        assert(toggle.state == NSControlStateValueOn && [toggle.accessibilityLabel isEqual:toggle.identifier]);
+        toggle.state = NSControlStateValueOff;
+        [toggle sendAction:toggle.action to:toggle.target];
+        assert(!moduleEnabled(toggle.identifier));
+        if ([toggle.identifier isEqual:@"YouTube"]) assert(!lookupEnabled(@"music") && lookupEnabled(@"book"));
+        toggle.state = NSControlStateValueOn;
+        [toggle sendAction:toggle.action to:toggle.target];
+        assert(moduleEnabled(toggle.identifier));
+    }
     assert(![app valueForKey:@"torrentPage"]);
     plexStatus = @{@"music":@YES};
     [sections selectTabViewItemWithIdentifier:@"Plex"];

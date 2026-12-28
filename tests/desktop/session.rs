@@ -150,6 +150,15 @@ fn check_catalogs(app: &Desktop) {
         "https://www.imdb.com/title/tt1234567/"
     );
     assert_eq!(catalog("Red", "movie").unwrap()["source"], "Wikipedia");
+    let movie_query = |term: &str, imdb: bool, wiki: bool| {
+        app.action(&json!({"action":"catalog","kind":"movie",
+            "plan":media_finder::conversation::Plan::parse(term,None),
+            "skipIMDb":!imdb,"skipWikipedia":!wiki,"local":[]}))
+    };
+    assert_eq!(movie_query("Blue", false, true).unwrap()["source"], "Wikipedia");
+    assert_eq!(movie_query("Blue", true, false).unwrap()["source"], "IMDb");
+    assert!(movie_query("Red", true, false).is_none());
+    assert!(movie_query("Blue", false, false).is_none());
     assert_eq!(
         catalog("Blue", "series").unwrap()["items"][0]["detail"],
         "2002 · English"
