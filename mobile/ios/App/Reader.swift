@@ -24,6 +24,10 @@ struct Reader: View {
                         }.scrollTargetLayout().font(.system(.body, design: .serif)).padding()
                     }
                     .scrollPosition(id: $position, anchor: .top)
+                    .onAppear {
+                        // Apply the checkpoint after the scroll targets are mounted.
+                        position = min(url.resumeAt, paragraphs.count - 1)
+                    }
                     .onChange(of: position) { _, index in
                         if let index, spoken == nil { url.checkpoint(index) }
                     }
@@ -35,7 +39,6 @@ struct Reader: View {
                 let data = Data(request("epub", path).utf8)
                 return (try? JSONDecoder().decode([String].self, from: data)) ?? []
             }.value
-            if !lines.isEmpty { position = min(url.resumeAt, lines.count - 1) }
             paragraphs = lines
         }
     }
