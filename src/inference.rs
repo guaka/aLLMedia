@@ -81,25 +81,25 @@ fn runtime() -> std::path::PathBuf {
 }
 
 pub fn enabled() -> bool {
-    if RUNNER.is_empty() || std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
-        return false;
-    }
-    #[cfg(target_os = "macos")]
-    if !std::path::Path::new("/usr/bin/sandbox-exec").is_file() {
-        return false;
-    }
+    runner_enabled(
+        RUNNER,
+        std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some(),
+        std::path::Path::new("/usr/bin/sandbox-exec"),
+    )
+}
 
-    true
+fn runner_enabled(runner: &str, keywords_only: bool, sandbox: &std::path::Path) -> bool {
+    !runner.is_empty() && !keywords_only && (!cfg!(target_os = "macos") || sandbox.is_file())
 }
 
 pub fn setup_runtime() -> bool {
-    if !enabled() || resources().is_some() {
-        return false;
-    }
-    install_runtime(&root()) && available()
+    install_runtime(&root(), enabled() && resources().is_none()) && available()
 }
 
-fn install_runtime(checkout: &std::path::Path) -> bool {
+fn install_runtime(checkout: &std::path::Path, allowed: bool) -> bool {
+    if !allowed {
+        return false;
+    }
     let result = Command::new("/bin/sh")
         .arg("scripts/setup.sh")
         .arg("--runtime-only")
@@ -216,15 +216,30 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
+    fn runner_requires_sandbox_and_respects_keyword_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = dir.path().join("sandbox-exec");
+        assert!(!runner_enabled("runner", false, &sandbox));
+        std::fs::write(&sandbox, []).unwrap();
+        assert!(runner_enabled("runner", false, &sandbox));
+        assert!(!runner_enabled("", false, &sandbox));
+        assert!(!runner_enabled("runner", true, &sandbox));
+    }
+
+    #[test]
     fn setup_requests_runtime_only_and_propagates_errors() {
         let checkout = tempfile::tempdir().unwrap();
         let scripts = checkout.path().join("scripts");
         std::fs::create_dir(&scripts).unwrap();
         let setup = scripts.join("setup.sh");
-        std::fs::write(&setup, "test \"$#\" = 1 && test \"$1\" = --runtime-only").unwrap();
-        assert!(install_runtime(checkout.path()));
+        std::fs::write(&setup, "test \"$#\" = 1 && test \"$1\" = --runtime-only && touch installed").unwrap();
+        assert!(!install_runtime(checkout.path(), false));
+        assert!(!checkout.path().join("installed").exists());
+        assert!(install_runtime(checkout.path(), true));
+        assert!(checkout.path().join("installed").is_file());
         std::fs::write(&setup, "exit 1").unwrap();
-        assert!(!install_runtime(checkout.path()));
+        assert!(!install_runtime(checkout.path(), true));
     }
 
     #[test]

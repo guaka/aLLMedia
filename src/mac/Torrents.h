@@ -40,7 +40,7 @@
         ]];
         [self setupTorrents:_torrentPage];
     }
-    [_window makeKeyAndOrderFront:nil];
+    presentWindow(_window);
     [_window makeFirstResponder:nil];
     _chatPane.hidden = YES;
     _torrentPage.hidden = NO;

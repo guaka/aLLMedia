@@ -53,7 +53,9 @@ static void exercise(BOOL reopened) {
     }
     [settings selectTabViewItemWithIdentifier:@"Search"];
     NSButton *privacy = button(settings.selectedTabViewItem.view,@"Local only");
-    assert(window.visible && privacy && editor && table);
+    assert(window && settings.window && privacy && editor && table);
+    assert(NSApp.activationPolicy == NSApplicationActivationPolicyProhibited);
+    assert(!NSApp.active && !window.visible && !settings.window.visible);
     if (reopened) {
         assert((tabs.segmentCount == 2 || tabs.segmentCount == 3) && tabs.selectedSegment == 1);
         assert([editor.stringValue isEqual:@"Unsent 🎵"]);
@@ -131,6 +133,7 @@ static void exercise(BOOL reopened) {
             assert([turn[@"answer"] containsString:@"Aurora"]);
         }
         [timer invalidate];
+        assert(!NSApp.active && !window.visible);
         puts("PASS AppKit E2E");
         [NSApp terminate:nil];
     }];
@@ -147,6 +150,14 @@ __attribute__((constructor)) static void registerScenario(void) {
             ![testApplicationSupport().path isEqual:[home stringByAppendingPathComponent:@"Library/Application Support"]]) {
             fprintf(stderr,"Missing isolated test home; refusing to start\n");
             exit(1);
+        }
+        for (NSString *name in @[NSApplicationDidBecomeActiveNotification, NSWindowDidBecomeKeyNotification,
+                                  NSWindowDidBecomeMainNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+                usingBlock:^(NSNotification *note) {
+                    fprintf(stderr,"Unexpected foreground event: %s\n",note.name.UTF8String);
+                    exit(1);
+                }];
         }
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
             object:nil queue:nil usingBlock:^(NSNotification *note) {

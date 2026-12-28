@@ -6,6 +6,12 @@ use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 // Keep HOME and provider overrides isolated from parallel tests.
 #[test]
 fn offline_session() {
+    if env::var_os("ALLMEDIA_NO_HOME").is_some() {
+        assert!(env::var_os("HOME").is_none());
+        let app = Desktop::new(Library::load_for_desktop(vec![]).unwrap());
+        assert!(app.action(&json!({"action":"start"})).is_none());
+        return;
+    }
     if let Some(home) = env::var_os("ALLMEDIA_SESSION_TEST_HOME") {
         assert_eq!(env::var_os("HOME"), Some(home));
         if env::var_os("PLEX_BASE_URL").is_some() {
@@ -34,6 +40,11 @@ fn offline_session() {
         .env_remove("MUSIC_ASSISTANT_BASE_URL")
         .env_remove("MUSIC_ASSISTANT_TOKEN");
     let result = child.status();
+    let no_home = child
+        .env_remove("HOME")
+        .env("ALLMEDIA_NO_HOME", "1")
+        .status();
+    child.env("HOME", &home).env_remove("ALLMEDIA_NO_HOME");
     let managed = child
         .env("PLEX_BASE_URL", "https://fixture.invalid")
         .env("PLEX_TOKEN", "fixture")
@@ -41,6 +52,7 @@ fn offline_session() {
     let ran = home.join("completed").exists();
     fs::remove_dir_all(home).unwrap();
     assert!(result.unwrap().success());
+    assert!(no_home.unwrap().success());
     assert!(managed.unwrap().success());
     assert!(ran, "isolated session did not run");
 }
@@ -98,7 +110,10 @@ fn isolated_session() {
     crate::torrents::tests::isolated_transfers();
     let reopened = Desktop::new(Library::load(vec![]).unwrap());
     let start = reopened.action(&json!({"action":"start"})).unwrap();
-    assert_eq!(start["torrentDownloads"], json!(storage::data_root().unwrap().join("Torrents")));
+    assert_eq!(
+        start["torrentDownloads"],
+        json!(storage::data_root().unwrap().join("Torrents"))
+    );
     assert!(start["items"]
         .as_array()
         .unwrap()
@@ -142,6 +157,10 @@ fn check_catalogs(app: &Desktop) {
     };
     assert_eq!(movie_query("Blue", false, true).unwrap()["source"], "Wikipedia");
     assert_eq!(movie_query("Blue", true, false).unwrap()["source"], "IMDb");
+    let empty = movie_query("Green", true, false).unwrap();
+    assert_eq!(empty["source"], "IMDb");
+    assert_eq!(empty["items"], json!([]));
+    assert_eq!(movie_query("Green", true, true).unwrap()["source"], "Wikipedia");
     assert!(movie_query("Red", true, false).is_none());
     assert!(movie_query("Blue", false, false).is_none());
     assert_eq!(
