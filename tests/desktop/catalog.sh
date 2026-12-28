@@ -12,6 +12,9 @@ case "$url" in
   https://v3.sg.media-imdb.com/suggestion/b/blue.json)
     printf '%s' '{"d":[{"qid":"movie"},{"qid":"movie","id":"tt1234567","l":"Blue","y":2001}]}'
     ;;
+  https://v3.sg.media-imdb.com/suggestion/g/green.json)
+    printf '%s' '{"d":[]}'
+    ;;
   https://en.wikipedia.org/*)
     printf '%s' '{"pages":[{"id":42,"title":"Red (film)"}]}'
     ;;

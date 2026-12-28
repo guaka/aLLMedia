@@ -157,6 +157,10 @@ fn check_catalogs(app: &Desktop) {
     };
     assert_eq!(movie_query("Blue", false, true).unwrap()["source"], "Wikipedia");
     assert_eq!(movie_query("Blue", true, false).unwrap()["source"], "IMDb");
+    let empty = movie_query("Green", true, false).unwrap();
+    assert_eq!(empty["source"], "IMDb");
+    assert_eq!(empty["items"], json!([]));
+    assert_eq!(movie_query("Green", true, true).unwrap()["source"], "Wikipedia");
     assert!(movie_query("Red", true, false).is_none());
     assert!(movie_query("Blue", false, false).is_none());
     assert_eq!(

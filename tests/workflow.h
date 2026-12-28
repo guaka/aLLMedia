@@ -171,6 +171,36 @@ static void checkSearchReplies(void) {
     assert([searchReply(turn,NO) containsString:@"“Blue” on Plex"]);
 }
 
+static void checkDisabledLookups(void) {
+    FixtureApp *app = [FixtureApp new];
+    [app buildWindowWithChats:nil];
+    AMSearchTab *tab = [app valueForKey:@"tab"];
+    [moduleDefaults() setBool:YES forKey:moduleKey(@"Internet Archive")];
+    for (NSString *source in @[@"YouTube", @"Plex", @"TVmaze"]) {
+        BOOL plex = [source isEqual:@"Plex"];
+        BOOL screen = [source isEqual:@"TVmaze"];
+        NSDictionary *plan = @{@"term":@"Blue", @"kind":screen ? @"screen" : @"music", @"plex_only":@(plex)};
+        NSMutableDictionary *turn = [@{@"plan":plan, @"items":@[], @"providers":plex ? @[@"Plex"] : @[]} mutableCopy];
+        [tab beginSearch:plan];
+        // Disable the source after scheduling but before the worker runs.
+        tab.lookups.suspended = YES;
+        [app fetchCatalogs:turn tab:tab];
+        assert([turn[@"groups"] count] == (screen ? 2 : 1));
+        [moduleDefaults() setBool:YES forKey:moduleKey(source)];
+        tab.lookups.suspended = NO;
+        awaitResult(^BOOL{
+            return screen ? [turn[@"groups"] count] == 1 && tab.remote.count == 1 :
+                [turn[@"groups"] count] == 0;
+        });
+        NSString *expected = screen ? @"IMDb" : plex ? @"Plex is off" : @"No more sources";
+        assert([turn[@"answer"] containsString:expected]);
+        if (!screen) assert(!tab.remote.count);
+        [moduleDefaults() setBool:NO forKey:moduleKey(source)];
+    }
+    [moduleDefaults() setBool:NO forKey:moduleKey(@"Internet Archive")];
+    [[app valueForKey:@"window"] close];
+}
+
 static void checkTransfers(void) {
     FixtureApp *app = [FixtureApp new];
     [app buildWindowWithChats:nil];

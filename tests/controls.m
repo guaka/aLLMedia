@@ -312,6 +312,7 @@ int main(void) {
         checkChatRecovery();
         checkWorkflow();
         checkSearchReplies();
+        checkDisabledLookups();
         checkSearchPrivacy();
         checkTransfers();
         checkConnections();
