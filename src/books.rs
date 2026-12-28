@@ -137,7 +137,8 @@ pub fn position(input: &Value) -> Option<Value> {
 #[test]
 fn rejects_invalid_input() {
     for id in ["", "../1", "0", "0001", "1?a", "1234567890"] {
-        assert!(!valid(id))
+        assert!(!valid(id));
+        assert!(download(id).is_none());
     }
     assert!(valid("84"));
     assert!(!epub(b"<html>Error</html>"));

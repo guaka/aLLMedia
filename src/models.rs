@@ -21,6 +21,12 @@ pub(crate) struct Model {
 }
 
 static MODELS: &[Model] = &[
+    #[cfg(test)]
+    Model {
+        id: "fixture", name: "Fixture", released: "2000-01-01", description: "Test model",
+        bytes: 3, source: "fixtures/model/resolve/main/fixture.gguf",
+        digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    },
     Model {
         id: "minicpm5-15b",
         name: "MiniCPM5 15B A2.5B",
@@ -221,7 +227,13 @@ impl Model {
         let part = self.partial_path().ok_or("Missing application data folder.")?;
         let file = File::create_new(&part)
             .map_err(|_| "Cannot create download. Check disk space and permissions.")?;
-        let result = Command::new("/usr/bin/curl")
+        let mut client = Command::new("/usr/bin/curl");
+        #[cfg(test)]
+        if self.id == "fixture" {
+            client = Command::new("/bin/sh");
+            client.args(["-c", "test -n \"$FIXTURE_MODEL\" && printf %s \"$FIXTURE_MODEL\""]);
+        }
+        let result = client
             .args([
                 "-q",
                 "--proto",

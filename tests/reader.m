@@ -3,10 +3,12 @@
 
 static NSData *epub;
 static NSDictionary *position;
+static BOOL failSave;
 char *am_call(const char *request) {
     NSData *bytes = [NSData dataWithBytes:request length:strlen(request)];
     NSDictionary *data = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL];
     assert([data[@"action"] isEqual:@"position"] && [data[@"key"] isEqual:@"fixture"]);
+    if (failSave && data[@"position"]) return NULL;
     if (data[@"position"]) position = data[@"position"];
     NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"value":position} options:0 error:NULL];
     return strndup(result.bytes,result.length);
@@ -47,6 +49,15 @@ static void checkNavigation(void) {
     AMReader *reopened = [[AMReader alloc] initWithBook:book];
     assert([[[reopened valueForKey:@"text"] string] hasPrefix:@"Introduction"]);
     assert([[[reopened valueForKey:@"theme"] titleOfSelectedItem] isEqual:@"Night"]);
+    NSTextView *body = [reopened valueForKey:@"text"];
+    failSave = YES;
+    [NSNotificationCenter.defaultCenter postNotificationName:NSViewBoundsDidChangeNotification
+                                                     object:body.enclosingScrollView.contentView];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+    while (!reopened.window.subtitle.length && deadline.timeIntervalSinceNow > 0)
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    assert([reopened.window.subtitle containsString:@"Could not save"]);
+    failSave = NO;
     [reopened close];
     puts("PASS EPUB chapter navigation, font cap, theme and position restoration");
 }

@@ -3,7 +3,7 @@ mod assistant;
 mod connect;
 mod plex;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use media_finder::conversation::Plan;
 use serde_json::{json, Value};

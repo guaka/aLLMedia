@@ -86,7 +86,7 @@ fn resources(rows: &Value) -> Option<Value> {
     Some(json!({"servers":servers}))
 }
 
-fn plex_login(data: &Value) -> Option<Value> {
+fn plex_login(data: &Value, origin: &str) -> Option<Value> {
     let client = data["client"].as_str()?;
     if client.len() != 36 || !client.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return None;
@@ -102,7 +102,7 @@ fn plex_login(data: &Value) -> Option<Value> {
         "-H",
         concat!("X-Plex-Version: ", env!("CARGO_PKG_VERSION")),
     ];
-    let mut plex = Server::new("https://plex.tv", None)?;
+    let mut plex = Server::new(origin, None)?;
     if let Some(pin) = data["pin"].as_u64() {
         let result = plex.send(&format!("/api/v2/pins/{pin}"), "", None, &args)?;
         if result["id"] != pin {
@@ -155,7 +155,7 @@ impl Providers {
     pub fn connect(data: &Value) -> Option<Value> {
         let plex = prefix(data)? == "PLEX";
         if plex && data["client"].is_string() {
-            return plex_login(data);
+            return plex_login(data, "https://plex.tv");
         }
         let Some(url) = data["url"].as_str().and_then(|s| address(s, plex)) else {
             return Some(
@@ -201,7 +201,52 @@ impl Providers {
 mod tests {
     use super::*;
     #[test]
+    fn pin_polling_uses_account_token_only_for_resources() {
+        let (server, calls) = super::super::tests::mock(vec![
+            json!({"code":"a & b","id":9}),
+            json!({"id":9}),
+            json!({"id":8}),
+            json!({"id":9,"authToken":"account"}),
+            json!([
+                {"provides":"player"},
+                {"provides":"server","accessToken":"unused","connections":[]},
+                {"provides":"server","name":"Home","accessToken":"scoped",
+                 "connections":[{"uri":"https://home.local"}]}
+            ]),
+        ]);
+        let mut body = json!({"client":"12345678-1234-1234-1234-123456789abc"});
+        let login = plex_login(&body, &server.base).unwrap();
+        assert_eq!(login["pin"], 9);
+        assert!(login["login"]
+            .as_str()
+            .unwrap()
+            .contains("&code=a%20%26%20b&"));
+        body["pin"] = json!(9);
+        assert_eq!(
+            plex_login(&body, &server.base),
+            Some(json!({"waiting":true}))
+        );
+        assert!(plex_login(&body, &server.base).is_none());
+        let result = plex_login(&body, &server.base).unwrap();
+        assert_eq!(
+            result["servers"],
+            json!([{"name":"Home","token":"scoped","urls":["https://home.local"]}])
+        );
+        let requests = calls.join().unwrap();
+        assert!(requests[0].0.starts_with("POST /api/v2/pins "));
+        assert!(requests[..4]
+            .iter()
+            .all(|(headers, _)| !headers.contains("X-Plex-Token")));
+        assert!(requests[4].0.contains("X-Plex-Token: account"));
+        assert!(Providers::connect(&json!({"provider":"Plex","client":"invalid"})).is_none());
+    }
+
+    #[test]
     fn addresses_and_secure_plex_order() {
+        assert_eq!(
+            address("music.local:9000", false).unwrap(),
+            "http://music.local:9000"
+        );
         assert_eq!(
             address(" music.local ", false).unwrap(),
             "http://music.local:8095"
@@ -215,6 +260,8 @@ mod tests {
             "https://music.example.org"
         );
         for bad in [
+            "host:0",
+            "1234",
             "http://music.example.org",
             "https://user@host",
             "host/path",

@@ -1,4 +1,4 @@
-#import "App.m"
+#import "platform.h"
 #import <PDFKit/PDFKit.h>
 #include <assert.h>
 #include "chat-results.h"
@@ -7,6 +7,7 @@
 // Keep the control tests offline and independent of user storage.
 static NSDictionary *position;
 static NSData *pdfBytes;
+static BOOL rejectPosition;
 char *am_call(const char *input) {
     NSData *request = [NSData dataWithBytes:input length:strlen(input)];
     NSDictionary *data = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
@@ -20,6 +21,7 @@ char *am_call(const char *input) {
         return strndup(bytes.bytes,bytes.length);
     }
     assert([data[@"action"] isEqual:@"position"] && [data[@"key"] isEqual:@"fixture"]);
+    if (rejectPosition) return NULL;
     if (data[@"position"]) position = data[@"position"];
     NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"value":position ?: @{}} options:0 error:NULL];
     return strndup(result.bytes,result.length);
@@ -63,6 +65,10 @@ static void checkDiscovery(void) {
     assert([assistantEndpoint(nil,8095,@[ipData],nil) isEqual:@"http://192.168.1.23:8095"]);
     assert(!assistantEndpoint(@"external.example",8095,@[],txt));
     assert(!assistantEndpoint(@"Home.local.",-1,@[],nil));
+    struct sockaddr_in6 ip6 = {.sin6_family=AF_INET6};
+    inet_pton(AF_INET6,"fd00::7",&ip6.sin6_addr);
+    NSData *ip6Data = [NSData dataWithBytes:&ip6 length:sizeof(ip6)];
+    assert([assistantEndpoint(nil,8095,@[ip6Data],nil) isEqual:@"http://[fd00::7]:8095"]);
     NSTextField *field = [NSTextField new];
     field.stringValue = @"manual.local";
     AMAssistantDiscovery *picker = [[AMAssistantDiscovery alloc] initWithField:field y:0];
@@ -76,7 +82,7 @@ static void checkDiscovery(void) {
     [picker stop];
     picker = [[AMAssistantDiscovery alloc] initWithField:field y:0];
     menu = [picker valueForKey:@"picker"];
-    NSNetServiceBrowser *browser = [NSNetServiceBrowser new];
+    TestBrowser *browser = [TestBrowser new];
     [picker setValue:browser forKey:@"browser"];
     FixtureService *service = [[FixtureService alloc] initWithDomain:@"local." type:@"_mass._tcp."
                                                                name:@"Kitchen" port:8095];
@@ -88,10 +94,11 @@ static void checkDiscovery(void) {
     [picker netServiceBrowser:browser didRemoveService:service moreComing:NO];
     [picker netServiceDidResolveAddress:service];
     assert(!service.delegate && !menu.enabled && menu.numberOfItems == 1);
-    [picker netServiceBrowser:browser didNotSearch:@{}];
-    assert([menu.titleOfSelectedItem containsString:@"Local Network"]);
     [picker netServiceBrowser:browser didFindService:service moreComing:NO];
-    assert(service.resolutions == 1);
+    [picker netServiceBrowser:browser didNotSearch:@{}];
+    assert(!service.delegate && [menu.titleOfSelectedItem containsString:@"Local Network"]);
+    [picker netServiceBrowser:browser didFindService:service moreComing:NO];
+    assert(service.resolutions == 2);
     [picker finish:nil];
     assert([menu.titleOfSelectedItem containsString:@"None found"]);
     puts("PASS Music Assistant discovery, address validation and explicit selection");
@@ -113,6 +120,20 @@ static void checkPDF(void) {
     reader = [[AMPDFReader alloc] initWithBook:[AMPDFReader loadBook:item]];
     view = (PDFView *)findView(reader.window.contentView,PDFView.class);
     assert(view.currentPage == [view.document pageAtIndex:1]);
+    NSTextField *page = [reader valueForKey:@"page"];
+    page.integerValue = 99;
+    [page sendAction:page.action to:page.target];
+    assert(page.integerValue == 2);
+    page.integerValue = 3;
+    [page sendAction:page.action to:page.target];
+    assert(view.currentPage == [view.document pageAtIndex:2]);
+    PDFDestination *destination = [[PDFDestination alloc] initWithPage:[view.document pageAtIndex:0]
+                                                                  atPoint:NSZeroPoint];
+    [view performAction:[[PDFActionGoTo alloc] initWithDestination:destination]];
+    assert(view.currentPage == [view.document pageAtIndex:0]);
+    view.autoScales = NO;
+    [NSApp sendAction:NSSelectorFromString(@"fit:") to:reader from:nil];
+    assert(view.autoScales);
     [reader close];
 }
 
@@ -231,9 +252,12 @@ static void checkSettings(void) {
     puts("PASS model download progress, verification, cleanup and music service settings");
 }
 
+#include "interactions.h"
+
 int main(void) {
     @autoreleasepool {
-        [NSApplication sharedApplication];
+        [TestApplication sharedApplication];
+        assert([NSApp isKindOfClass:TestApplication.class]);
         checkDiscovery();
         checkPDF();
         checkSettings();
@@ -243,6 +267,8 @@ int main(void) {
         checkChatRecovery();
         checkWorkflow();
         checkConnections();
+        checkDialogs();
+        checkLifecycle();
         AMApp *app = [AMApp new];
         [app menus];
         NSMenu *library = [NSApp.mainMenu itemAtIndex:1].submenu;

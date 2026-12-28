@@ -37,6 +37,56 @@ fn items(library: &Library, kind: &str, text: &str) -> Vec<Value> {
 }
 
 #[test]
+fn startup_folders_and_screen_filter() {
+    let dir = Folder::new();
+    let file = dir.write("movies/Blue.mp4", b"0000ftypisom");
+    dir.write("shows/Blue.mkv", b"\x1a\x45\xdf\xa3........");
+    let audio = dir.write("Blue.mp3", b"ID3.........");
+    for arg in [
+        "bad".to_string(),
+        format!("any={}", dir.0.display()),
+        format!("movie={}", file.display()),
+    ] {
+        assert!(Library::load(vec![arg]).is_err());
+    }
+    let mut lib = Library::load(vec![
+        format!("movie={}/movies", dir.0.display()),
+        format!("series={}/shows", dir.0.display()),
+    ])
+    .unwrap();
+    assert!(lib.add_audio(&audio).is_some());
+    assert!(lib
+        .add_audio(&dir.write("wrong.wav", b"ID3........."))
+        .is_none());
+    assert!(lib.query(&"x".repeat(1025)).is_none());
+    let mut plan = media_finder::conversation::Plan::parse("Blue", None);
+    plan.kind = "screen".into();
+    let result = lib.find(&plan);
+    assert_eq!(result["items"].as_array().unwrap().len(), 2);
+    assert_eq!(result["items"][0]["kind"], "movie");
+    assert_eq!(result["items"][1]["kind"], "series");
+}
+
+#[test]
+fn media_extensions_must_match_their_headers() {
+    use media_finder::{valid_media_header, valid_media_name};
+    for (name, header) in [
+        ("a.ogg", b"OggS........"),
+        ("a.M4A", b"0000ftypM4A "),
+        ("a.webm", b"\x1a\x45\xdf\xa3........"),
+        ("a.mp3", b"\xff\xe0.........."),
+    ] {
+        assert!(valid_media_header(name, header));
+        assert!(!valid_media_header("other.wav", header));
+    }
+    assert!(!valid_media_header("missing", b"ID3........."));
+    assert!(!valid_media_header("a.mp3", b"............"));
+    for name in ["missing", "   .mp3", "x\u{202e}.mp3"] {
+        assert!(!valid_media_name("music", name));
+    }
+}
+
+#[test]
 fn overlapping_drops_classify_files_once_and_keep_their_ids() {
     let folder = Folder::new();
     let song = folder.write("Artist/Album/Blue_Sky.FLAC", b"");

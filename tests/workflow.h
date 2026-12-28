@@ -22,22 +22,42 @@ static NSArray *fixtureLibrary(void) {
 
 static NSDictionary *fixtureResponse(NSDictionary *data) {
     NSString *action = data[@"action"];
+    if ([action isEqual:@"model"]) return @{@"active":@"off",@"models":@[]};
+    if ([action isEqual:@"providerSearch"])
+        return @{@"source":@"Plex",@"items":@[@{@"source":@"Plex",@"track":@"stream",
+            @"version":@1,@"title":@"Blue"}]};
+    if ([action isEqual:@"export"]) {
+        assert([data[@"path"] isEqual:@"/fixture/audio.wav"]);
+        return [data[@"media"] isEqual:@"song"] ? @{} : nil;
+    }
     if ([action isEqual:@"providerConnect"]) {
+        if (data[@"username"]) {
+            assert([data[@"username"] isEqual:@"user"] && [data[@"password"] isEqual:@"pass"]);
+            return @{@"error":@"Invalid fixture account"};
+        }
+        if (data[@"pin"]) return @{@"waiting":@YES};
+        if ([data[@"client"] length] == 36)
+            return @{@"login":@"https://app.plex.tv/auth#fixture",@"pin":@17};
         if (data[@"client"]) return @{@"servers":@[]};
         if ([data[@"url"] isEqual:@"offline"]) return @{@"error":@"Offline"};
         return @{@"url":data[@"url"],@"token":@"fixture"};
     }
     if ([action isEqual:@"providerSave"]) {
         if (data[@"disconnect"]) return nil;
+        if ([data[@"provider"] isEqual:@"Music Assistant"]) return nil;
         assert([data[@"url"] isEqual:@"https://plex.example.org"]);
         assert([data[@"token"] isEqual:@"fixture"]);
         return @{};
     }
-    if ([action isEqual:@"play"]) return nil;
+    if ([action isEqual:@"play"])
+        return [data[@"media"] isEqual:@"song"] ? @{@"path":@"/fixture/song.wav"} : nil;
     if ([action isEqual:@"providerPlay"]) {
         if ([data[@"version"] isEqual:@0]) return @{@"stale":@YES};
         if ([data[@"target"] isEqual:@"speaker"]) return @{@"sent":@YES};
         if ([data[@"track"] isEqual:@"empty"]) return @{@"targets":@[]};
+        if ([data[@"track"] isEqual:@"choose"])
+            return @{@"targets":@[@{@"id":@"speaker",@"name":@"Kitchen"}]};
+        if ([data[@"track"] isEqual:@"stream"]) return @{@"stream":@"https://fixture.invalid/audio"};
         return nil;
     }
     if ([action isEqual:@"add"] || [action isEqual:@"start"])

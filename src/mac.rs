@@ -8,9 +8,16 @@ use std::sync::OnceLock;
 
 static SESSION: OnceLock<Desktop> = OnceLock::new();
 
+#[cfg(test)]
+#[path = "../tests/desktop/bridge.rs"]
+mod bridge;
+
+#[cfg(not(test))]
 extern "C" {
     fn am_run(icon: *const u8, size: usize);
 }
+#[cfg(test)]
+use bridge::am_run;
 
 pub fn run(library: Library) {
     assert!(SESSION.set(Desktop::new(library)).is_ok());
