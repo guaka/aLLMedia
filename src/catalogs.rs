@@ -122,7 +122,7 @@ fn parse(source: &str, data: &Value) -> Option<Vec<Value>> {
 }
 
 pub fn lookup(plan: &Plan, kind: &str) -> Option<Value> {
-    if plan.private || !plan.accepts(kind) || plan.term.is_empty() || plan.term.len() > 640 {
+    if plan.private || plan.plex_only || !plan.accepts(kind) || plan.term.is_empty() || plan.term.len() > 640 {
         return None;
     }
     let q = encode(&plan.term);

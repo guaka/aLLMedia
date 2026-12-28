@@ -211,7 +211,7 @@ static void checkSettings(void) {
     AMConnection *plex = [app valueForKey:@"plexConnection"];
     AMConnection *assistant = [app valueForKey:@"assistantConnection"];
     NSTabView *sections = [app valueForKey:@"settingsTabs"];
-    assert(sections.numberOfTabViewItems == 3 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
+    assert(sections.numberOfTabViewItems == 4 && [sections.selectedTabViewItem.label isEqual:@"Models"]);
     [sections selectTabViewItemWithIdentifier:@"Plex"];
     assert(plex.view.window == panel && assistant.view.window == nil);
     assert(![[plex valueForKey:@"remove"] isHidden] && [[assistant valueForKey:@"remove"] isHidden]);
@@ -242,6 +242,7 @@ int main(void) {
         checkRestoredSearch();
         checkChatRecovery();
         checkWorkflow();
+        checkSearchPrivacy();
         checkConnections();
         AMApp *app = [AMApp new];
         [app menus];
@@ -287,19 +288,20 @@ int main(void) {
         [NSObject cancelPreviousPerformRequestsWithTarget:app];
         NSArray *remaining = [app valueForKey:@"tabs"];
         NSMutableArray *restored = [NSMutableArray array];
-        AMSearchTab *only = restoreChats(chatSnapshot(remaining,second),restored);
+        AMSearchTab *only = restoreChats(chatSnapshot(remaining,second,NO),restored);
         assert(restored.count == 1 && [only.draft isEqual:@"second draft"]);
-        only.localOnly = YES;
+        assert((savedLocalOnly(@{@"tabs":@[@{@"localOnly":@NO},@{@"localOnly":@YES}]})));
         only.origin = NSMakePoint(0,123);
         [only.turns addObject:@{@"message":@"play Blue",
             @"plan":@{@"term":@"Blue",@"kind":@"music",@"private":@YES,@"play":@YES},
             @"items":@[@{@"title":@"Blue",@"media":@"old-token"}],
             @"groups":@[@{@"items":@[@{@"title":@"Result",@"url":@"https://example.org"}]}]}];
-        NSData *bytes = [NSJSONSerialization dataWithJSONObject:chatSnapshot(@[first,only],only) options:0 error:NULL];
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:chatSnapshot(@[first,only],only,YES) options:0 error:NULL];
         NSMutableArray *reopened = [NSMutableArray array];
         AMSearchTab *active = restoreChats([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL],reopened);
         assert(reopened.count == 2 && active == reopened[1]);
-        assert(active.localOnly && active.origin.y == 123 && active.matches.count == 2);
+        assert(savedLocalOnly([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]));
+        assert(active.origin.y == 123 && active.matches.count == 2);
         assert([active.plan[@"term"] isEqual:@"Blue"] && ![active.plan[@"play"] boolValue]);
         assert(!active.matches[0][@"media"] && !active.matches[1][@"url"]);
         assert(!restoreChats(@{@"tabs":@[@"bad"]},[NSMutableArray array]));

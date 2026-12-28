@@ -86,6 +86,9 @@ fn assistant_search_choose_and_send() {
         ..Plan::default()
     };
     assert_eq!(providers.names(&plan), json!(["Music Assistant"]));
+    let scoped = Plan::parse("Blue plex", None);
+    assert_eq!(providers.names(&scoped), json!([]));
+    assert!(providers.search("Music Assistant", &scoped).is_none());
     plan.private = true;
     assert_eq!(providers.names(&plan), json!([]));
     assert!(providers.search("Music Assistant", &plan).is_none());
