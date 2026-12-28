@@ -49,8 +49,8 @@ with tempfile.TemporaryDirectory(dir=local) as work:
     universal(exe)
     info = dict(CFBundleName='aLLMedia', CFBundleDisplayName='aLLMedia',
                 CFBundleExecutable='aLLMedia', CFBundlePackageType='APPL',
-                CFBundleIdentifier='local.allmedia.desktop', CFBundleVersion='3',
-                CFBundleShortVersionString='0.1.2', CFBundleInfoDictionaryVersion='6.0',
+                CFBundleIdentifier='local.allmedia.desktop', CFBundleVersion='4',
+                CFBundleShortVersionString='0.1.3', CFBundleInfoDictionaryVersion='6.0',
                 CFBundleIconFile='AppIcon.icns', NSHighResolutionCapable=True,
                 LSMinimumSystemVersion='12.0', NSPrincipalClass='NSApplication',
                 NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
@@ -58,6 +58,7 @@ with tempfile.TemporaryDirectory(dir=local) as work:
     shutil.copyfile('scripts/AppIcon.icns',res/'AppIcon.icns')
     shutil.copyfile('scripts/search.gbnf',res/'scripts/search.gbnf')
     shutil.copyfile(local/'model',res/'.local/model')
+    shutil.copyfile('scripts/fflate-LICENSE.txt',res/'fflate-LICENSE.txt')
     shutil.copyfile('scripts/Qwen-LICENSE.txt',res/'Qwen-LICENSE.txt')
     (res/'Credits.txt').write_text('Qwen3-0.6B by the Qwen team, Apache 2.0. Q4_K_M GGUF by Unsloth.\nhttps://huggingface.co/unsloth/Qwen3-0.6B-GGUF\nllama.cpp b13735 by the ggml authors (MIT).\n')
     with tarfile.open(local/'mac.tar.gz') as archive:
@@ -72,7 +73,7 @@ with tempfile.TemporaryDirectory(dir=local) as work:
     from check_macho import verify_binary
     for binary in [exe, *helpers.iterdir()]:
         verify_binary(binary)
-    dest = out/'aLLMedia-0.1.2-macOS.zip'
+    dest = out/'aLLMedia-0.1.3-macOS.zip'
     with ZipFile(dest,'w',ZIP_DEFLATED,compresslevel=2) as z:
         for path in sorted(app.rglob('*')):
             if path.is_file():

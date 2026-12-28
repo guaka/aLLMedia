@@ -9,9 +9,71 @@ use std::{fs, path::Path};
 
 const EXAMPLES: &str = include_str!("examples.txt");
 
+pub fn valid_media_name(kind: &str, name: &str) -> bool {
+    if name.len() > 255
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+    {
+        return false;
+    }
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if stem.trim().is_empty() {
+        return false;
+    }
+    matches!(
+        (kind, ext.to_ascii_lowercase().as_str()),
+        ("music", "wav" | "mp3" | "m4a" | "ogg" | "flac")
+            | ("movie" | "series", "mp4" | "webm" | "mov" | "m4v" | "mkv")
+    )
+}
+fn matches_media(ext: &str, mime: &str) -> bool {
+    matches!(
+        (ext, mime),
+        ("wav", "audio/wav")
+            | ("mp3", "audio/mpeg")
+            | ("m4a", "audio/mp4" | "video/mp4")
+            | ("flac", "audio/flac")
+            | ("ogg", "audio/ogg")
+            | ("mp4" | "mov" | "m4v", "video/mp4")
+            | ("mkv" | "webm", "video/webm")
+    )
+}
+pub fn valid_media_header(name: &str, data: &[u8; 12]) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    media_mime(data).is_some_and(|mime| matches_media(&ext.to_ascii_lowercase(), mime))
+}
+fn media_mime(data: &[u8; 12]) -> Option<&'static str> {
+    let mime = if data.starts_with(b"ID3") || matches!(data.as_slice(), [255, 224..=255, ..]) {
+        "audio/mpeg"
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") {
+        "audio/wav"
+    } else if data.starts_with(b"fLaC") {
+        "audio/flac"
+    } else if data.starts_with(b"OggS") {
+        "audio/ogg"
+    } else if data.get(4..8) == Some(b"ftyp") {
+        if data.get(8..11) == Some(b"M4A") {
+            "audio/mp4"
+        } else {
+            "video/mp4"
+        }
+    } else if data.starts_with(&[26, 69, 223, 163]) {
+        "video/webm"
+    } else {
+        return None;
+    };
+    Some(mime)
+}
 fn catalog() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT);CREATE TABLE playable(id INTEGER PRIMARY KEY,path TEXT,dev INTEGER,ino INTEGER,cap TEXT UNIQUE)")
+    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT);CREATE TABLE playable(id INTEGER PRIMARY KEY,path TEXT,dev INTEGER,ino INTEGER,cap TEXT UNIQUE);CREATE TABLE saved(id INTEGER PRIMARY KEY, uid TEXT UNIQUE)")
         .unwrap();
     db
 }
@@ -122,7 +184,7 @@ struct Query {
 fn results(db: &Connection, kind: Kind, title: &str) -> Vec<Value> {
     let k = serde_json::to_value(kind).unwrap();
     let tokens = words(title);
-    let mut stmt=db.prepare("SELECT kind,title,detail,playable.cap FROM media LEFT JOIN playable ON media.rowid=playable.id WHERE ?1='any' OR kind=?1 ORDER BY title COLLATE NOCASE").unwrap();
+    let mut stmt=db.prepare("SELECT kind,title,detail,playable.cap FROM media LEFT JOIN playable ON media.rowid=playable.id WHERE (?1='any' OR kind=?1) AND media.rowid NOT IN (SELECT id FROM saved) ORDER BY title COLLATE NOCASE").unwrap();
     let rows = stmt
         .query_map([k.as_str().unwrap()], |r| {
             Ok((
@@ -268,26 +330,108 @@ impl Library {
         }
         let mut data = [0u8; 12];
         file.read_exact(&mut data).ok()?;
-        let mime = if data.starts_with(b"ID3") || matches!(data.as_slice(), [255, 224..=255, ..]) {
-            "audio/mpeg"
-        } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") {
-            "audio/wav"
-        } else if data.starts_with(b"fLaC") {
-            "audio/flac"
-        } else if data.starts_with(b"OggS") {
-            "audio/ogg"
-        } else if data.get(4..8) == Some(b"ftyp") {
-            if data.get(8..11) == Some(b"M4A") {
-                "audio/mp4"
-            } else {
-                "video/mp4"
-            }
-        } else if data.starts_with(&[26, 69, 223, 163]) {
-            "video/webm"
-        } else {
-            return None;
-        };
+        let mime = media_mime(&data)?;
         Some((mime, file, md.len()))
+    }
+    pub fn answer(&self, question: &str, context: &str) -> Option<String> {
+        if self.ready {
+            inference::reply(question, context)
+        } else {
+            None
+        }
+    }
+
+    pub fn add_audio(&mut self, path: &Path) -> Option<Value> {
+        self.add_media(path, "music")
+    }
+    pub fn add_media(&mut self, path: &Path, kind: &str) -> Option<Value> {
+        self.register_media(path, kind, None)
+    }
+    /// Saved items are returned by the persistent library listing. Register
+    /// their playback capabilities without duplicating them in search results.
+    pub fn add_saved(&mut self, path: &Path, kind: &str, uid: &str) -> Option<Value> {
+        self.register_media(path, kind, Some(uid))
+    }
+    #[cfg(not(unix))]
+    fn register_media(&mut self, _: &Path, _: &str, _: Option<&str>) -> Option<Value> {
+        None
+    }
+    #[cfg(unix)]
+    fn register_media(&mut self, path: &Path, kind: &str, uid: Option<&str>) -> Option<Value> {
+        let meta = fs::symlink_metadata(path).ok()?;
+        let name = path.file_name()?.to_str()?;
+        if !meta.is_file() || !valid_media_name(kind, name) {
+            return None;
+        }
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        let mut item = json!({"kind":kind,"title":name,"detail":ext.to_ascii_uppercase()});
+        if let Some(uid) = uid {
+            item["saved"] = json!(true);
+            item["uid"] = json!(uid);
+            if let Ok(cap)=self.db.query_row("SELECT cap FROM saved JOIN playable USING(id) WHERE uid=?1 AND path=?2 AND dev=?3 AND ino=?4",params![uid,path.to_str()?,meta.dev() as i64,meta.ino() as i64],|r|r.get::<_,String>(0)){
+                self.media(&cap)?;
+                item["media"]=json!(cap);
+                return Some(item)
+            }
+        }
+        let mut random = [0u8; 24];
+        getrandom::getrandom(&mut random).ok()?;
+        let cap: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let tx = self.db.unchecked_transaction().ok()?;
+        tx.execute(
+            "INSERT INTO media VALUES (?,?,?)",
+            params![kind, name, ext.to_ascii_uppercase()],
+        )
+        .ok()?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO playable VALUES(?,?,?,?,?)",
+            params![
+                id,
+                path.to_str()?,
+                meta.dev() as i64,
+                meta.ino() as i64,
+                cap
+            ],
+        )
+        .ok()?;
+        if let Some(uid) = uid {
+            tx.execute("INSERT INTO saved VALUES(?,?)", params![id, uid])
+                .ok()?;
+        }
+        let (mime, _, _) = self.media(&cap)?;
+        if !matches_media(&ext, mime) {
+            return None;
+        }
+        tx.commit().ok()?;
+        item["media"] = json!(cap);
+        Some(item)
+    }
+
+    pub fn copy_source(&self, cap: &str) -> Option<(fs::File, String, String, u64)> {
+        use std::io::Seek;
+        let (mime, mut file, size) = self.media(cap)?;
+        let (path, kind): (String, String) = self
+            .db
+            .query_row(
+                "SELECT path,kind FROM playable JOIN media ON playable.id=media.rowid WHERE cap=?",
+                [cap],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()?;
+        let path = Path::new(&path);
+        let name = path.file_name()?.to_str()?;
+        if !valid_media_name(&kind, name)
+            || !matches_media(&path.extension()?.to_str()?.to_ascii_lowercase(), mime)
+        {
+            return None;
+        }
+        file.rewind().ok()?;
+        Some((file, name.to_owned(), kind, size))
+    }
+    pub fn audio(&self, cap: &str) -> Option<(fs::File, String, u64)> {
+        let (file, name, kind, size) = self.copy_source(cap)?;
+        (kind == "music").then_some((file, name, size))
     }
     pub fn status(&self) -> Value {
         json!({"model":self.ready,"demo":self.demo,"native":cfg!(all(target_os="macos",feature="mac-app"))})

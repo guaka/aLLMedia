@@ -164,3 +164,94 @@ pub fn run(url: &str, library: Arc<Mutex<Library>>) {
         let _: () = msg_send![app, run];
     }
 }
+
+// Present a user-controlled file panel on AppKit's main thread. The web view
+// receives only an opaque identifier, never the chosen filesystem path.
+struct Panel {
+    save_as: Option<String>,
+    selected: Option<std::path::PathBuf>,
+}
+extern "C" fn panel_callback(ctx: *mut libc::c_void) {
+    unsafe {
+        let state = &mut *ctx.cast::<Panel>();
+        let panel: Id = if let Some(name) = &state.save_as {
+            let panel: Id = msg_send![class!(NSSavePanel), savePanel];
+            let _: () = msg_send![panel,setNameFieldStringValue:string(name)];
+            let _: () = msg_send![panel,setMessage:string("Choose a new name. Existing files will not be overwritten.")];
+            panel
+        } else {
+            let panel: Id = msg_send![class!(NSOpenPanel), openPanel];
+            let _: () = msg_send![panel,setCanChooseDirectories:NO];
+            let _: () = msg_send![panel,setAllowsMultipleSelection:NO];
+            let _: () = msg_send![panel,setMessage:string("Choose a local audio or video file.")];
+            panel
+        };
+        let ok: isize = msg_send![panel, runModal];
+        if ok != 1 {
+            return;
+        }
+        let url: Id = msg_send![panel, URL];
+        if url.is_null() {
+            return;
+        }
+        let path: Id = msg_send![url, path];
+        let ptr: *const libc::c_char = msg_send![path, UTF8String];
+        if !ptr.is_null() {
+            if let Ok(s) = CStr::from_ptr(ptr).to_str() {
+                state.selected = Some(s.into());
+            }
+        }
+    }
+}
+fn panel(save_as: Option<String>) -> Option<std::path::PathBuf> {
+    extern "C" {
+        #[link_name = "_dispatch_main_q"]
+        static MAIN_QUEUE: libc::c_void;
+        fn dispatch_sync_f(
+            queue: *const libc::c_void,
+            ctx: *mut libc::c_void,
+            work: extern "C" fn(*mut libc::c_void),
+        );
+    }
+    let mut state = Panel {
+        save_as,
+        selected: None,
+    };
+    // Called on the loopback worker with no session lock held.
+    unsafe {
+        dispatch_sync_f(
+            std::ptr::addr_of!(MAIN_QUEUE),
+            std::ptr::addr_of_mut!(state).cast(),
+            panel_callback,
+        );
+    }
+    state.selected
+}
+pub fn media_action(cap: Option<&str>, kind: &str) -> Option<serde_json::Value> {
+    use std::io::{Read, Write};
+    let session = SESSION.get()?;
+    if let Some(key) = cap {
+        let (file, name, size) = session.lock().ok()?.audio(key)?;
+        let Some(dest) = panel(Some(name.clone())) else {
+            return Some(serde_json::Value::Null);
+        };
+        if dest.extension() != std::path::Path::new(&name).extension() {
+            return None;
+        }
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dest)
+            .ok()?;
+        if std::io::copy(&mut file.take(size), &mut output).ok()? != size {
+            return None;
+        }
+        output.flush().ok()?;
+        Some(serde_json::Value::Bool(true))
+    } else {
+        let Some(path) = panel(None) else {
+            return Some(serde_json::Value::Null);
+        };
+        session.lock().ok()?.add_media(&path, kind)
+    }
+}

@@ -1,5 +1,8 @@
+mod books;
+mod imdb;
 #[cfg(all(target_os = "macos", feature = "mac-app"))]
 mod mac;
+mod saved;
 use media_finder::Library;
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
@@ -19,13 +22,13 @@ fn external_link(body: &str) -> Option<String> {
     let numeric = |s: &str| !s.is_empty() && s.len() <= 12 && s.bytes().all(|c| c.is_ascii_digit());
     let enc = || v.bytes().map(|b| format!("%{b:02X}")).collect::<String>();
     Some(match key.as_str() {
+        "imdb" if imdb::valid_id(v) => format!("https://www.imdb.com/title/{v}/"),
         "watch" => format!("https://www.justwatch.com/us/search?q={}", enc()),
         "books" => format!("https://openlibrary.org/search?q={}", enc()),
         "book" if numeric(v.strip_prefix("OL")?.strip_suffix("W")?) => {
             format!("https://openlibrary.org/works/{v}")
         }
         "read" if numeric(v) => format!("https://www.gutenberg.org/ebooks/{v}.html.images"),
-        "epub" if numeric(v) => format!("https://www.gutenberg.org/ebooks/{v}.epub3.images"),
         "movie" if numeric(v) => format!("https://en.wikipedia.org/?curid={v}"),
         "series" if numeric(v) => format!("https://www.tvmaze.com/shows/{v}"),
         _ => return None,
@@ -33,7 +36,7 @@ fn external_link(body: &str) -> Option<String> {
 }
 #[test]
 fn restrict_external_destinations() {
-    for key in ["movie", "series", "read", "epub"] {
+    for key in ["movie", "series", "read"] {
         assert!(external_link(&serde_json::json!({key:"123"}).to_string()).is_some());
         assert!(external_link(&serde_json::json!({key:"../123"}).to_string()).is_none());
     }
@@ -51,7 +54,7 @@ fn handle(
     req: &mut Request,
     host: &str,
     token: &str,
-    library: &Library,
+    library: &std::sync::Mutex<Library>,
 ) -> Option<(&'static str, Vec<u8>)> {
     let header = |key: &'static str| {
         req.headers()
@@ -73,22 +76,92 @@ fn handle(
         (&Method::Get, "/app.css") => {
             Some(("text/css", include_bytes!("../dist/app.css").to_vec()))
         }
-        (&Method::Post, path @ ("/search" | "/status" | "/external")) => {
+        (
+            &Method::Post,
+            path @ ("/search" | "/status" | "/external" | "/reply" | "/imdb" | "/choose" | "/save"
+            | "/books" | "/download" | "/epub" | "/position" | "/import" | "/saved"
+            | "/copy"),
+        ) => {
             // Browsers cannot issue this custom header cross-origin without a successful preflight.
             if header("Origin") != Some(format!("http://{host}").as_str())
                 || header("X-Media-Finder") != Some(token)
-                || req.body_length()? > 1024
+                || req.body_length()? as u64
+                    > match path {
+                        "/import" => saved::LIMIT,
+                        "/reply" => 4096,
+                        _ => 1024,
+                    }
             {
                 return None;
             }
-            let v = if path == "/status" {
-                library.status()
+            let v = if path == "/import" {
+                let kind = header("X-Media-Kind")?.to_owned();
+                let hex = header("X-Media-Name")?;
+                if hex.len() > 510 || hex.len() % 2 != 0 || !hex.is_ascii() {
+                    return None;
+                }
+                let name = String::from_utf8(
+                    (0..hex.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()?,
+                )
+                .ok()?;
+                saved::save(
+                    library,
+                    &kind,
+                    &name,
+                    req.body_length()? as u64,
+                    req.as_reader(),
+                )?
+            } else if path == "/saved" {
+                saved::list(library)
+            } else if path == "/status" {
+                library.lock().ok()?.status()
             } else {
-                let external = path == "/external";
+                let route = path.to_owned();
                 let mut body = String::new();
-                req.as_reader().take(1025).read_to_string(&mut body).ok()?;
+                req.as_reader().take(4097).read_to_string(&mut body).ok()?;
 
-                if external {
+                if route == "/copy" {
+                    saved::copy(library, serde_json::from_str::<&str>(&body).ok()?)?
+                } else if route == "/reply" {
+                    #[derive(serde::Deserialize)]
+                    #[serde(deny_unknown_fields)]
+                    struct Message {
+                        q: String,
+                        context: String,
+                    }
+                    let input: Message = serde_json::from_str(&body).ok()?;
+                    serde_json::json!({"answer":library.lock().ok()?.answer(&input.q,&input.context)})
+                } else if route == "/imdb" {
+                    imdb::search(&serde_json::from_str::<String>(&body).ok()?)?
+                } else if route == "/epub" {
+                    return Some(("application/epub+zip", books::read(&body)?));
+                } else if route == "/position" {
+                    books::position(&body)?
+                } else if matches!(route.as_str(), "/books" | "/download") {
+                    books::handle(&route, &body)?
+                } else if route == "/choose" || route == "/save" {
+                    #[cfg(all(target_os = "macos", feature = "mac-app"))]
+                    {
+                        mac::media_action(
+                            if route == "/choose" {
+                                None
+                            } else {
+                                Some(serde_json::from_str::<&str>(&body).ok()?)
+                            },
+                            if route == "/choose" {
+                                serde_json::from_str::<&str>(&body).ok()?
+                            } else {
+                                "music"
+                            },
+                        )?
+                    }
+                    #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
+                    return None;
+                } else if route == "/external" {
                     #[cfg(all(target_os = "macos", feature = "mac-app"))]
                     {
                         let status = std::process::Command::new("/usr/bin/open")
@@ -103,7 +176,7 @@ fn handle(
                     #[cfg(not(all(target_os = "macos", feature = "mac-app")))]
                     return None;
                 } else {
-                    library.query(&body)?
+                    library.lock().ok()?.query(&body)?
                 }
             };
             Some(("application/json", serde_json::to_vec(&v).ok()?))
@@ -143,7 +216,7 @@ fn serve(
     library: std::sync::Arc<std::sync::Mutex<Library>>,
 ) {
     let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    for mut req in server.incoming_requests() {
+    for req in server.incoming_requests() {
         if let Some(key) = req.url().strip_prefix("/media/") {
             use std::sync::atomic::Ordering::SeqCst;
             let same_host = req
@@ -170,16 +243,34 @@ fn serve(
             }
             continue;
         }
-        let (status, mime, data) = match handle(&mut req, &host, &token, &library.lock().unwrap()) {
-            Some((mime, data)) => (200, mime, data),
-            None => (400, "text/plain", vec![]),
-        };
-        let mut resp = Response::from_data(data).with_status_code(status);
-        for (name,value) in [("Content-Type",mime),("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),("Content-Security-Policy","default-src 'none'; media-src 'self' blob:; frame-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://pipedapi.ducks.party https://openlibrary.org https://api.tvmaze.com https://en.wikipedia.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")]{
+        if matches!(req.url(), "/download" | "/imdb" | "/copy" | "/import") {
+            use std::sync::atomic::Ordering::SeqCst;
+            if active.load(SeqCst) >= 8 {
+                let _ = req.respond(Response::empty(503));
+                continue;
+            }
+            let (active, library, host, token) =
+                (active.clone(), library.clone(), host.clone(), token.clone());
+            active.fetch_add(1, SeqCst);
+            std::thread::spawn(move || {
+                respond(req, &host, &token, &library);
+                active.fetch_sub(1, SeqCst);
+            });
+        } else {
+            respond(req, &host, &token, &library)
+        }
+    }
+}
+fn respond(mut req: Request, host: &str, token: &str, library: &std::sync::Mutex<Library>) {
+    let (status, mime, data) = match handle(&mut req, host, token, library) {
+        Some((mime, data)) => (200, mime, data),
+        None => (400, "text/plain", vec![]),
+    };
+    let mut resp = Response::from_data(data).with_status_code(status);
+    for (name,value) in [("Content-Type",mime),("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),("Content-Security-Policy","default-src 'none'; media-src 'self' blob:; frame-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://pipedapi.ducks.party https://openlibrary.org https://api.tvmaze.com https://en.wikipedia.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")]{
  resp.add_header(Header::from_bytes(name,value).unwrap());
  }
-        let _ = req.respond(resp);
-    }
+    let _ = req.respond(resp);
 }
 
 fn stream(req: Request, mime: &str, mut file: std::fs::File, size: u64) {

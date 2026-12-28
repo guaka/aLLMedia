@@ -53,10 +53,10 @@ export function intent(raw, filter) {
 }
 
 export function link(dest) {
+  if (/^tt[0-9]{7,12}$/.test(dest.imdb))
+    return "https://www.imdb.com/title/" + dest.imdb + "/";
   if (/^[0-9]{1,12}$/.test(dest.read))
     return "https://www.gutenberg.org/ebooks/" + dest.read + ".html.images";
-  if (/^[0-9]{1,12}$/.test(dest.epub))
-    return "https://www.gutenberg.org/ebooks/" + dest.epub + ".epub3.images";
   if (dest.watch)
     return (
       "https://www.justwatch.com/us/search?q=" + encodeURIComponent(dest.watch)

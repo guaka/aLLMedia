@@ -39,10 +39,27 @@ try {
     assert.equal(new URL(req.url()).origin, new URL(link).origin),
   );
   await p.goto(link);
-  await p.getByText("Listen", { exact: true }).click();
+  await p.getByText("▶ Play", { exact: true }).click();
   await p.waitForFunction(
     () => document.querySelector("audio")?.currentTime > 0,
   );
+  const send = async (q) => {
+    const input = p.getByLabel("Search library");
+    await input.fill(q);
+    await input.press("Enter");
+  };
+  await send("pause");
+  await p.waitForFunction(() => document.querySelector("audio").paused);
+  await send("resume");
+  await p.waitForFunction(() => !document.querySelector("audio").paused);
+  await p.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["test"], "Test.mp3", { type: "audio/mpeg" }));
+    window.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: dt, cancelable: true }),
+    );
+  });
+  await p.getByText(/1 new files?/).waitFor();
   const src = await p.locator("audio").evaluate((a) => {
     a.currentTime = 3;
     return a.src;
