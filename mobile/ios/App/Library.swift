@@ -34,11 +34,7 @@ private struct LibraryView: View {
         NavigationStack {
             VStack {
                 Picker("Category", selection: $category) {
-                    Text("All").tag("")
-                    Text("Books").tag("book")
-                    Text("Films").tag("movie")
-                    Text("TV").tag("series")
-                    Text("Music").tag("music")
+                    ForEach(categories, id: \.self) { row in Text(row[0]).tag(row[1]) }
                 }.pickerStyle(.segmented).padding(.horizontal)
                 if busy { ProgressView() }
                 let visible = results
@@ -65,6 +61,7 @@ private struct LibraryView: View {
                             Button("Remove copy", role: .destructive) {
                                 do {
                                     try FileManager.default.removeItem(at: item.url)
+                                    item.url.checkpoint(0)
                                     items.removeAll { $0.id == item.id }
                                 } catch { errorText = "Could not remove copy." }
                             }

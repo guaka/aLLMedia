@@ -55,4 +55,24 @@ final class LibraryUITests: XCTestCase {
     func testOpenBookAndReturn() throws { try read("text") }
     func testRejectEntities() throws { try read("entity") }
     func testRejectOversizedChapter() throws { try read("large") }
+
+    func testResumeBook() throws {
+        let app = try launch("scroll")
+        app.buttons["Books"].tap()
+        let book = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Novel'")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 5))
+        book.tap()
+        let first = app.staticTexts["Paragraph 0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertFalse(first.isHittable)
+        let visible = app.scrollViews.staticTexts.allElementsBoundByIndex.filter(\.isHittable)
+        let label = try XCTUnwrap(visible.dropFirst().first).label
+        app.navigationBars.buttons.firstMatch.tap()
+        book.tap()
+        XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[label].isHittable)
+        XCTAssertFalse(first.isHittable)
+    }
 }

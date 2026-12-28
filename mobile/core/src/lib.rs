@@ -3,10 +3,25 @@ mod media;
 
 mod bridge;
 mod epub;
+mod progress;
 use std::path::Path;
 
 fn request(op: &str, value: &str, query: &str) -> String {
     std::panic::catch_unwind(|| match op {
+        "categories" => serde_json::json!([
+            ["All", ""],
+            ["Books", "book"],
+            ["Films", "movie"],
+            ["TV", "series"],
+            ["Music", "music"]
+        ])
+        .to_string(),
+        "resume" => progress::load(Path::new(value))
+            .unwrap_or_default()
+            .to_string(),
+        "save" => progress::save(Path::new(value), query)
+            .map(|_| "yes".into())
+            .unwrap_or_default(),
         "kind" if !value.starts_with('.') && !value.contains(['/', '\\', '\0']) => {
             media::classify(Path::new(value), "any")
                 .unwrap_or_default()

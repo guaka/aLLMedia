@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import sys
+import wave
 from zipfile import ZipFile, ZIP_DEFLATED
 
 
@@ -25,6 +26,8 @@ def fixtures(work):
          <div>One<br/>Two</div></body></html>''')
     book(paths[1], '<!DOCTYPE html [<!ENTITY x "bad">]><html><body>&x;</body></html>')
     book(paths[2], '<html><body>' + 'a' * (4 * 1024 * 1024) + '</body></html>')
+    body = ''.join(f'<p>Paragraph {i}</p>' for i in range(120))
+    book(Path(work) / 'scroll.epub', f'<html><body>{body}</body></html>')
     return paths
 
 
@@ -32,3 +35,6 @@ if __name__ == '__main__':
     directory = Path(sys.argv[1])
     directory.mkdir(parents=True, exist_ok=True)
     fixtures(directory)
+    with wave.open(str(directory / 'silence.wav'), 'wb') as audio:
+        audio.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(bytes(160000))

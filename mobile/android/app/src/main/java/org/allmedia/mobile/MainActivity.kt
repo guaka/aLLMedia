@@ -1,7 +1,6 @@
 package org.allmedia.mobile
 
 import android.content.*
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
@@ -20,9 +19,6 @@ import androidx.media3.common.*
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.*
 import java.io.File
-
-private val filters = linkedMapOf("All" to "", "Books" to "book", "Films" to "movie",
-    "TV" to "series", "Music" to "music")
 
 class MainActivity : ComponentActivity() {
     private val storage by lazy { Storage(this) }
@@ -66,7 +62,10 @@ class MainActivity : ComponentActivity() {
         }
         val active = selected?.let { File(library, it) }
         fun close() {
-            if (active != null && Core.request("kind", active.name) != "book") player?.stop()
+            if (active != null && Core.request("kind", active.name) != "book") {
+                player?.pause()
+                player?.clearMediaItems()
+            }
             selected = null
         }
         BackHandler(active != null) { close() }
@@ -90,7 +89,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("Search your library") })
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    filters.forEach { (label, kind) ->
+                    Core.categories.forEach { (label, kind) ->
                         FilterChip(category == kind, { category = kind }, { Text(label) })
                     }
                 }
@@ -105,7 +104,10 @@ class MainActivity : ComponentActivity() {
                             supportingContent = { Text(file.extension.uppercase()) },
                             trailingContent = {
                                 TextButton(onClick = {
-                                    if (file.delete()) files = files - file else message = "Could not remove copy."
+                                    if (file.delete()) {
+                                        file.checkpoint(0)
+                                        files = files - file
+                                    } else message = "Could not remove copy."
                                 }) { Text("Remove") }
                             }, modifier = Modifier.clickable {
                                 when {
@@ -119,11 +121,7 @@ class MainActivity : ComponentActivity() {
                                     file.extension.equals("epub", true) -> selected = file.name
                                     player == null -> message = "Player is starting. Try again."
                                     else -> {
-                                        player?.apply {
-                                            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-                                            prepare()
-                                            play()
-                                        }
+                                        player.open(file)
                                         selected = file.name
                                     }
                                 }

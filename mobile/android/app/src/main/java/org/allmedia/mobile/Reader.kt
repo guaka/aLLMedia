@@ -22,8 +22,18 @@ fun Reader(active: File) {
     when {
         paragraphs == null -> CircularProgressIndicator()
         paragraphs.isNullOrEmpty() -> Text("Cannot read this EPUB. Try a smaller, unencrypted book.")
-        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(paragraphs.orEmpty()) { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        else -> {
+            val lines = paragraphs.orEmpty()
+            val initial = remember(active) { active.resumeAt().coerceIn(0, lines.lastIndex.toLong()).toInt() }
+            val state = rememberLazyListState(initial)
+            LaunchedEffect(active, state) {
+                snapshotFlow { state.firstVisibleItemIndex }.collect { index ->
+                    withContext(Dispatchers.IO) { active.checkpoint(index.toLong()) }
+                }
+            }
+            LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(lines) { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            }
         }
     }
 }

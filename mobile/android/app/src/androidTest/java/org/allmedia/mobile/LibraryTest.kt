@@ -11,12 +11,14 @@ import androidx.core.content.FileProvider
 import androidx.media3.ui.PlayerView
 import android.view.View
 import android.view.ViewGroup
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 class LibraryTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val title = "Fixture-${UUID.randomUUID()}"
+    private val assets get() = InstrumentationRegistry.getInstrumentation().context.assets
+    private fun fixture(name: String, dest: File) {
+        assets.open(name).use { input -> dest.outputStream().use { input.copyTo(it) } }
+    }
 
     @Test fun categoriesSearchAndRemoval() {
         val episode = File(ui.activity.filesDir, "Library/$title.S01E02.mp4")
@@ -46,8 +48,7 @@ class LibraryTest {
         book.parentFile!!.mkdirs()
         check(book.createNewFile())
         try {
-            val assets = InstrumentationRegistry.getInstrumentation().context.assets
-            assets.open("$name.epub").use { input -> book.outputStream().use { input.copyTo(it) } }
+            fixture("$name.epub", book)
             ui.activityRule.scenario.recreate()
             ui.onNodeWithText("Books").performClick()
             ui.onNodeWithText(title).performClick()
@@ -60,6 +61,16 @@ class LibraryTest {
                 }
                 ui.onNodeWithText("secret", substring = true).assertDoesNotExist()
                 Assert.assertEquals(expected.toString(), Core.request("epub", book.path))
+            } else if (name == "scroll") {
+                ui.waitUntil(5000) { ui.onAllNodesWithText("Paragraph 0").fetchSemanticsNodes().isNotEmpty() }
+                ui.onNode(hasScrollToIndexAction()).performScrollToIndex(60)
+                ui.waitUntil(5000) { book.resumeAt() == 60L }
+                ui.onNodeWithText("‹ Library").performClick()
+                ui.activityRule.scenario.recreate()
+                ui.onNodeWithText(title).performClick()
+                ui.waitUntil(5000) { ui.onAllNodesWithText("Paragraph 60").fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText("Paragraph 60").assertIsDisplayed()
+                ui.onNodeWithText("Paragraph 0").assertDoesNotExist()
             } else {
                 ui.waitUntil(5000) {
                     ui.onAllNodesWithText("Cannot read", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -67,12 +78,13 @@ class LibraryTest {
             }
             ui.onNodeWithText("‹ Library").performClick()
             ui.onNodeWithText(title).assertIsDisplayed()
-        } finally { book.delete() }
+        } finally { book.delete(); book.checkpoint(0) }
     }
 
     @Test fun openBookAndReturn() = readBook("text")
     @Test fun rejectEntities() = readBook("entity")
     @Test fun rejectOversizedChapter() = readBook("large")
+    @Test fun resumeBook() = readBook("scroll")
 
     @Test fun importAndPlayLocalAudio() {
         val context = ui.activity
@@ -81,32 +93,41 @@ class LibraryTest {
         val copy = File(storage.library, source.name)
         check(source.parentFile!!.mkdirs())
         try {
-            // Ten seconds of mono silence at 8 kHz.
-            val wav = ByteBuffer.allocate(160044).order(ByteOrder.LITTLE_ENDIAN)
-            wav.put("RIFF".toByteArray()).putInt(160036).put("WAVEfmt ".toByteArray())
-                .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000)
-                .putShort(2).putShort(16).put("data".toByteArray()).putInt(160000)
-            source.writeBytes(wav.array())
+            fixture("silence.wav", source)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", source)
             storage.copyDocument(uri)
             Assert.assertTrue(runCatching { storage.copyDocument(uri) }.isFailure)
             Assert.assertArrayEquals(source.readBytes(), copy.readBytes())
+            check(copy.checkpoint(4000))
             ui.activityRule.scenario.recreate()
             ui.onNodeWithText("Music").performClick()
             ui.onNodeWithText(title).performClick()
-            fun playing(view: View): Boolean = when (view) {
-                is PlayerView -> view.player?.isPlaying == true && view.player!!.currentPosition > 0
-                is ViewGroup -> (0 until view.childCount).any { playing(view.getChildAt(it)) }
-                else -> false
+            fun player(view: View): androidx.media3.common.Player? = when (view) {
+                is PlayerView -> view.player
+                is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { player(view.getChildAt(it)) }
+                else -> null
             }
             val window = ui.activity.window
-            ui.waitUntil(10000) { ui.runOnUiThread { playing(window.decorView) } }
+            fun position() = ui.runOnUiThread {
+                player(window.decorView)?.takeIf { it.isPlaying }?.currentPosition ?: -1L
+            }
+            ui.waitUntil(10000) { position() >= 0 }
+            Assert.assertTrue("Player should start at the stored time", position() >= 4000)
+            ui.waitUntil(5000) { position() > 4200 }
             ui.onNodeWithText("‹ Library").performClick()
             ui.onNodeWithText(title).assertIsDisplayed()
+            ui.waitUntil(5000) { copy.resumeAt() > 4200 }
+            val saved = copy.resumeAt()
+            ui.onNodeWithText(title).performClick()
+            ui.waitUntil(10000) { position() >= 0 }
+            Assert.assertTrue(position() >= saved)
+            ui.runOnUiThread { checkNotNull(player(window.decorView)).seekTo(9600) }
+            ui.waitUntil(5000) { copy.resumeAt() == 0L }
         } finally {
             source.delete()
             source.parentFile!!.delete()
             copy.delete()
+            copy.checkpoint(0)
         }
     }
 }
