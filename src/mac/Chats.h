@@ -112,13 +112,7 @@ static AMSearchTab *restoreChats(id state, NSMutableArray<AMSearchTab *> *tabs) 
         AMSearchTab *tab = [AMSearchTab new];
         if ([entry[@"draft"] isKindOfClass:NSString.class]) tab.draft = entry[@"draft"];
         if ([entry[@"scroll"] isKindOfClass:NSNumber.class]) tab.origin = NSMakePoint(0,[entry[@"scroll"] doubleValue]);
-        [tab.turns addObjectsFromArray:chatHistory(entry[@"turns"])];
-        for (NSDictionary *turn in tab.turns.reverseObjectEnumerator) {
-            if (!turn[@"plan"]) continue;
-            tab.plan = turn[@"plan"];
-            tab.matches = turn[@"items"];
-            break;
-        }
+        [tab restoreTurns:chatHistory(entry[@"turns"])];
         [tabs addObject:tab];
     }
     NSUInteger index = [state[@"selected"] isKindOfClass:NSNumber.class] ? [state[@"selected"] unsignedIntegerValue] : 0;

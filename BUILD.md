@@ -19,7 +19,9 @@ This runs the Rust tests in keyword mode. On macOS it also builds the app and ru
 
 On macOS, install `rustup component add llvm-tools-preview` and run `python3 scripts/coverage.py` for line coverage. Add `--real-model` for the installed model or `--live-archive` for the public Archive metadata check. The E2E scenario runs separately from coverage. GitHub Actions updates a single PR comment with coverage, E2E, Rust, native and packaging results when CI finishes.
 
-The transfer test uses two loopback peers and synthetic bytes with public discovery disabled. To check Internet Archive search and torrent metadata over HTTPS without starting a swarm, run `cargo test --locked --release live_archive_metadata -- --ignored`.
+The transfer test uses two loopback peers and synthetic bytes with public discovery disabled. The Mac Plex test uses a loopback server and prepares generated silence in AVPlayer without starting playback. To check Internet Archive search and torrent metadata over HTTPS without starting a swarm, run `cargo test --locked --release live_archive_metadata -- --ignored`.
+
+For the full line coverage run on Apple silicon, install the verified runtime and weights with `sh scripts/setup.sh`, then run `python3 scripts/coverage.py --real-model --live-archive`. The standard PR run omits those optional checks so it can run without the model or Archive access.
 
 After installing verified weights and the runtime, run the optional model check separately.
 

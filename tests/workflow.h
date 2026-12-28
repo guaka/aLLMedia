@@ -73,6 +73,8 @@ static NSDictionary *fixtureResponse(NSDictionary *data) {
         if ([data[@"track"] isEqual:@"stream"]) return @{@"stream":@"https://fixture.invalid/audio"};
         return nil;
     }
+    if ([action isEqual:@"start"] && data[@"restoreDownloads"])
+        return @{@"items":fixtureLibrary(),@"torrentDownloads":@"/fixture/download"};
     if ([action isEqual:@"add"] || [action isEqual:@"start"])
         return @{@"items":fixtureLibrary(),@"added":@4};
     if ([action isEqual:@"route"]) {
@@ -151,6 +153,24 @@ static void awaitResult(BOOL (^ready)(void)) {
     }
 }
 
+static void checkSearchReplies(void) {
+    NSMutableDictionary *turn = [@{@"plan":@{@"term":@"Blue"}, @"items":@[]} mutableCopy];
+    assert([searchReply(turn,YES) containsString:@"on this Mac"]);
+    assert([searchReply(turn,NO) containsString:@"other sources"]);
+    turn[@"groups"] = @[@{@"items":@[]},@{}];
+    assert([searchReply(turn,NO) containsString:@"other sources"]);
+    turn[@"groups"] = @[@{@"items":@[]},@{@"items":@[@{@"title":@"Blue Moon",@"source":@"Archive"}]}];
+    assert([searchReply(turn,NO) containsString:@"“Blue Moon” on Archive"]);
+    turn[@"groups"] = @[@{@"items":@[]}];
+    assert([searchReply(turn,NO) containsString:@"different spelling"]);
+    turn[@"groups"] = @[@{@"items":@[],@"failed":@YES}];
+    assert([searchReply(turn,NO) containsString:@"didn’t respond"]);
+    turn[@"plan"] = @{@"term":@"Blue",@"plex_only":@YES};
+    assert([searchReply(turn,NO) containsString:@"couldn’t reach Plex"]);
+    turn[@"groups"] = @[@{@"items":@[]}];
+    assert([searchReply(turn,NO) containsString:@"“Blue” on Plex"]);
+}
+
 static void checkTransfers(void) {
     FixtureApp *app = [FixtureApp new];
     [app buildWindowWithChats:nil];
@@ -213,17 +233,34 @@ static void checkTransfers(void) {
     assert(tabs.selectedSegment == 0 && tabs.segmentCount == 2);
     [app revealTorrent:nil];
     assert([openedURL.path isEqual:@"/fixture/download"]);
+    // Tick the active timer before the simulated completion reaches the main queue.
+    [app downloadTorrent:NO];
+    NSTimer *timer = [app valueForKey:@"torrentTimer"];
+    transferProgress = @{@"stage":@"Starting"};
+    [timer fire];
+    assert([[tabs labelForSegment:1] isEqual:@"Torrents"]);
     transferProgress = @{@"stage":@"Downloading",@"received":@2,@"total":@8};
-    [app refreshTorrent:nil];
-    assert(bar.doubleValue == 0.25);
+    [timer fire];
+    assert(bar.doubleValue == 0.25 && [[tabs labelForSegment:1] isEqual:@"Torrents · 25%"]);
     transferProgress = @{@"stage":@"Seeding",@"folder":@"/fixture/download"};
-    [app refreshTorrent:nil];
+    [timer fire];
+    assert([[tabs labelForSegment:1] isEqual:@"Torrents · Seeding"]);
     assert([stop.title isEqual:@"Stop Seeding"] && bar.doubleValue == 1);
     [app stopTorrent:nil];
     assert(stoppedTransfer);
+    awaitResult(^BOOL{ return !timer.valid; });
     dialog = nil;
     [[app valueForKey:@"settings"] close];
     [[app valueForKey:@"window"] close];
+    FixtureApp *reopened = [FixtureApp new];
+    [reopened buildWindowWithChats:nil];
+    [reopened loadLibrary:@{@"action":@"start",@"restoreDownloads":@YES}];
+    NSSegmentedControl *strip = [reopened valueForKey:@"strip"];
+    awaitResult(^BOOL{ return strip.segmentCount == 2; });
+    assert(strip.selectedSegment == 0 && [[strip labelForSegment:1] isEqual:@"Torrents"]);
+    [reopened cycleTab:nil];
+    assert([[reopened valueForKey:@"torrentReveal"] isEnabled]);
+    [[reopened valueForKey:@"window"] close];
     puts("PASS torrent review, cancellation, external open, import and seeding controls");
 }
 

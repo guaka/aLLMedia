@@ -41,6 +41,8 @@ fn sandboxed_fixture() {
         .env("HOME", &home)
         .env("ALLMEDIA_TEST_BUNDLE", &home)
         .env_remove("MEDIA_FINDER_KEYWORDS_ONLY");
+    let disabled = cmd.env("MEDIA_FINDER_KEYWORDS_ONLY", "1").status().unwrap();
+    cmd.env_remove("MEDIA_FINDER_KEYWORDS_ONLY");
     let failed = cmd.env("FIXTURE_MODEL", "").status().unwrap();
     let bad = cmd.env("FIXTURE_MODEL", "bad").status().unwrap();
     let ok = cmd.env("FIXTURE_MODEL", "abc").status().unwrap();
@@ -48,14 +50,26 @@ fn sandboxed_fixture() {
         .join("Library/Application Support/aLLMedia/Models/selected")
         .exists();
     fs::remove_dir_all(home).unwrap();
-    assert!(failed.success() && bad.success() && ok.success() && ran);
+    assert!(disabled.success() && failed.success() && bad.success() && ok.success() && ran);
 }
 
 fn check_model() {
-    assert!(inference::available());
-    assert!(!inference::setup_runtime());
     let session = Mutex::new(Library::load(vec![]).unwrap());
     let change = |action, id| Library::models(&session, action, id);
+    if env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
+        assert_eq!(change("model", "")["enabled"], false);
+        assert_eq!(
+            change("useModel", "fixture")["error"],
+            "Local models are disabled."
+        );
+        return;
+    }
+    assert!(inference::available());
+    assert!(!inference::setup_runtime());
+    assert_eq!(
+        change("unsupported", "fixture")["error"],
+        "Unknown model action."
+    );
     assert!(change("useModel", "fixture")["error"].is_string());
     let state = change("downloadModel", "fixture");
     assert_eq!(Library::model_progress("fixture").unwrap()["received"], 0);
@@ -87,6 +101,11 @@ fn check_model() {
     fs::write(&file, b"RIFF\x24\0\0\0WAVE").unwrap();
     assert_eq!(reopened.find(&Plan::parse("Blue", None))["fallback"], true);
     reopened.add_audio(&file).unwrap();
+    let query = reopened
+        .query(r#"{"q":"Blue","ai":true,"kind":"any"}"#)
+        .unwrap();
+    assert_eq!(query["used"], true);
+    assert_eq!(query["items"][0]["title"], "Blue.wav");
     let result = reopened.find(&Plan::parse("Blue", None));
     assert_eq!(result["used"], true);
     assert_eq!(result["items"][0]["title"], "Blue.wav");
@@ -98,6 +117,8 @@ fn check_model() {
     assert_eq!(change("useModel", "off")["active"], "off");
     assert!(change("removeModel", "default")["error"].is_string());
     assert!(inference::root().join(".local/model").is_file());
+    fs::remove_file(inference::root().join(".local/model")).unwrap();
+    assert!(change("useModel", "default")["error"].is_string());
     assert!(change("removeModel", "fixture").get("error").is_none());
     assert!(change("removeModel", "fixture")["error"].is_string());
     let helper = inference::root()

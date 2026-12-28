@@ -254,7 +254,9 @@ static void checkSettings(void) {
     [plex verifyPlex:YES];
     assert([status.stringValue containsString:@"Local only"]);
     plexStatus = @{@"music":@NO};
-    [plex verifyPlex:NO];
+    [panel close];
+    [app settings:nil];
+    assert([sections.selectedTabViewItem.identifier isEqual:@"Plex"]);
     awaitResult(^BOOL{ return [status.stringValue containsString:@"No music"]; });
     assert(!address.hiddenOrHasHiddenAncestor);
     plexStatus = nil;
@@ -295,6 +297,7 @@ int main(void) {
         checkRestoredSearch();
         checkChatRecovery();
         checkWorkflow();
+        checkSearchReplies();
         checkSearchPrivacy();
         checkTransfers();
         checkConnections();
