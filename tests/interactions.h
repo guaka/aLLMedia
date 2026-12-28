@@ -98,9 +98,17 @@ static void checkPlayer(AMApp *app) {
 }
 
 @interface FixtureDrop : NSObject
-@property(strong) NSPasteboard *draggingPasteboard;
+@property(copy) NSArray<NSURL *> *files;
 @end
-@implementation FixtureDrop @end
+@implementation FixtureDrop
+// Avoid the shared pasteboard daemon when multiple suites run concurrently.
+- (id)draggingPasteboard { return self; }
+- (NSArray *)readObjectsForClasses:(NSArray *)classes options:(NSDictionary *)options {
+    assert([classes isEqual:@[NSURL.class]]);
+    assert([options[NSPasteboardURLReadingFileURLsOnlyKey] boolValue]);
+    return self.files;
+}
+@end
 
 static void checkLifecycle(void) {
     supportFolder = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -117,12 +125,10 @@ static void checkLifecycle(void) {
     assert(lastPanel.canChooseFiles && lastPanel.allowsMultipleSelection);
     awaitResult(^BOOL{ return [status.stringValue containsString:@"added"]; });
     FixtureDrop *drop = [FixtureDrop new];
-    drop.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
     assert([window draggingEntered:(id)drop] == NSDragOperationCopy);
     assert(![window performDragOperation:(id)drop]);
-    [drop.draggingPasteboard writeObjects:@[[NSURL fileURLWithPath:@"/fixture"]]];
+    drop.files = @[[NSURL fileURLWithPath:@"/fixture"]];
     assert([window performDragOperation:(id)drop]);
-    [drop.draggingPasteboard releaseGlobally];
     awaitResult(^BOOL{ return [status.stringValue containsString:@"added"]; });
     AMButton *button = [AMButton new];
     button.payload = @{@"media":@"song",@"title":@"Artist · Blue",@"detail":@"WAV"};
