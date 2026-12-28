@@ -3,8 +3,13 @@
 #include "chat-results.h"
 
 // Keep the control tests offline and independent of user storage.
-char *am_call(const char *input) { abort(); }
-void am_release(char *value) { abort(); }
+char *am_call(const char *input) {
+    NSData *request = [NSData dataWithBytes:input length:strlen(input)];
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    assert([data[@"action"] isEqual:@"providerSettings"]);
+    return strdup([data[@"provider"] isEqual:@"Plex"] ? "{\"url\":\"https://plex.example.org\"}" : "{\"url\":\"\"}");
+}
+void am_release(char *value) { free(value); }
 void am_read(const char *identifier, bool downloaded,
              void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) { abort(); }
 
@@ -15,6 +20,31 @@ static NSView *findView(NSView *view, Class type) {
         if (match) return match;
     }
     return nil;
+}
+
+static void checkDiscovery(void) {
+    struct sockaddr_in ip = {.sin_family=AF_INET};
+    inet_pton(AF_INET,"192.168.1.23",&ip.sin_addr);
+    NSData *ipData = [NSData dataWithBytes:&ip length:sizeof(ip)];
+    NSData *txt = [NSNetService dataFromTXTRecordDictionary:@{
+        @"base_url":[@"https://192.168.1.23:9900" dataUsingEncoding:NSUTF8StringEncoding]}];
+    assert([assistantEndpoint(@"Home.local.",9900,@[ipData],txt) isEqual:@"https://192.168.1.23:9900"]);
+    assert([assistantEndpoint(@"Home.local.",8095,@[],txt) isEqual:@"https://home.local:8095"]);
+    assert([assistantEndpoint(nil,8095,@[ipData],nil) isEqual:@"http://192.168.1.23:8095"]);
+    assert(!assistantEndpoint(@"external.example",8095,@[],txt));
+    assert(!assistantEndpoint(@"Home.local.",-1,@[],nil));
+    NSTextField *field = [NSTextField new];
+    field.stringValue = @"manual.local";
+    AMAssistantDiscovery *picker = [[AMAssistantDiscovery alloc] initWithField:field y:0];
+    [picker setValue:[@{@"one":@"http://home.local:8095",@"two":@"http://home.local:8095"} mutableCopy] forKey:@"results"];
+    [picker update:@"None"];
+    NSPopUpButton *menu = [picker valueForKey:@"picker"];
+    assert(menu.numberOfItems==2 && [field.stringValue isEqual:@"manual.local"]);
+    [menu selectItemAtIndex:1];
+    [picker selectServer:menu];
+    assert([field.stringValue isEqual:@"http://home.local:8095"]);
+    [picker stop];
+    puts("PASS Music Assistant discovery, address validation and explicit selection");
 }
 
 static void checkSettings(void) {
@@ -107,12 +137,22 @@ static void checkSettings(void) {
     [app setValue:nil forKey:@"modelTask"];
     [app renderSettings];
     assert(!findView(panel.contentView,NSProgressIndicator.class));
-    puts("PASS model download progress, verification and cleanup");
+    AMConnection *plex = [app valueForKey:@"plexConnection"];
+    AMConnection *assistant = [app valueForKey:@"assistantConnection"];
+    assert(plex.view.window == panel && assistant.view.window == panel);
+    assert(![[plex valueForKey:@"remove"] isHidden] && [[assistant valueForKey:@"remove"] isHidden]);
+    [plex busy:@"Checking…"];
+    assert(![[plex valueForKey:@"primary"] isEnabled]);
+    [plex remove:nil];
+    assert([[plex valueForKey:@"primary"] isEnabled]);
+    assert([[[plex valueForKey:@"status"] stringValue] containsString:@"plex.example.org"]);
+    puts("PASS model download progress, verification, cleanup and music service settings");
 }
 
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        checkDiscovery();
         checkSettings();
         checkResultRows();
         checkChatRecovery();

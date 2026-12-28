@@ -54,6 +54,26 @@ To index specific folders at startup, pass one or more category assignments.
 cargo run --locked --release -- book="$HOME/Books" movie="$HOME/Movies" music="$HOME/Music" series="$HOME/Shows"
 ```
 
+## Music Assistant and Plex
+
+Open **Settings** (⌘,). Each connection is checked before saving and takes effect immediately on new searches. **Disconnect** removes the saved connection from this Mac.
+
+- **Plex → Sign in to Plex…** opens Plex in your browser. Approve access, then choose a server in aLLMedia. The app tries secure local, remote and relay connections in that order. **Manual…** accepts a server and X-Plex-Token.
+- **Music Assistant → Connect…** lets you select a nearby server and sign in with your Music Assistant username and password. Only the returned token is saved. For Home Assistant sign-in, choose **Use Token…** and paste an access token from Music Assistant’s profile settings. Both forms browse `_mass._tcp` via Bonjour for eight seconds. Verify the address before connecting. Refresh to search again or enter a server address manually. WebRTC Remote IDs are unsupported.
+
+Enter a hostname or IP such as `homeassistant.local` or `192.168.1.10` on a trusted LAN. The app fills in HTTP port 8095 for Music Assistant or 32400 for Plex. For encrypted connections, enter the complete HTTPS address, including any custom port. Omit paths like `/web`.
+
+Search for a song or artist and click **Play** in the service’s results:
+
+- **Music Assistant** lists available player queues. Pick a player to start the track there. The access token needs library read, queue read and queue control permissions. Use Music Assistant for subsequent remote controls. Spotify can be searched through Music Assistant if configured there.
+- **Plex** streams the original audio track to the Mac. Playback depends on macOS codec support. No transcoding is requested.
+
+Both services are optional. Music and all-category searches send the term to each connected service and the usual online catalogs. **Local only** skips both. The settings file `~/Library/Application Support/aLLMedia/providers.json` stores tokens in plain text with owner-only permissions. Use trusted servers and prefer HTTPS. HTTP exposes credentials on the network; Plex playback URLs also include the token, which can appear in server logs.
+
+Source builds can use radio-guaka’s environment variables: `MUSIC_ASSISTANT_BASE_URL` with `MUSIC_ASSISTANT_TOKEN`, and `PLEX_BASE_URL` with `PLEX_TOKEN`. Setting a base URL in the environment overrides that service’s entire saved configuration.
+
+To add a music service, implement `Provider` in `src/providers/` and register it in `Providers::load`. Return tracks and either a stream, a list of playback targets, or confirmation of remote playback. The app builds the result groups and playback controls from these responses. New adapters require a rebuild.
+
 ## Privacy and storage
 
 The scanner uses filenames and extensions. It skips hidden entries and symlinks, goes up to 24 directory levels deep and limits a scan to 50,000 entries. The app shows up to 100 local matches. Open only folders you trust. Playback depends on your Mac’s codecs. Saved books, media and progress live under `~/Library/Application Support/aLLMedia/`.

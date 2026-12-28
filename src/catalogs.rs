@@ -19,7 +19,7 @@ pub(crate) fn get(url: &str, limit: u64, seconds: u8) -> Option<Vec<u8>> {
     Some(data)
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut encoded = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
