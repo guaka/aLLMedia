@@ -8,6 +8,14 @@ use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 fn offline_session() {
     if let Some(home) = env::var_os("ALLMEDIA_SESSION_TEST_HOME") {
         assert_eq!(env::var_os("HOME"), Some(home));
+        if env::var_os("PLEX_BASE_URL").is_some() {
+            let app = Desktop::new(Library::load(vec![]).unwrap());
+            let settings = json!({"action":"providerSettings","provider":"Plex"});
+            assert_eq!(app.action(&settings), Some(json!({"environment":true})));
+            let disconnect = json!({"action":"providerSave","provider":"Plex","disconnect":true});
+            assert_eq!(app.action(&disconnect), Some(json!({"environment":true})));
+            return;
+        }
         isolated_session();
         return;
     }
@@ -15,7 +23,8 @@ fn offline_session() {
     getrandom::getrandom(&mut nonce).unwrap();
     let home = env::temp_dir().join(format!("allmedia-session-{}", u64::from_ne_bytes(nonce)));
     fs::create_dir(&home).unwrap();
-    let result = Command::new(env::current_exe().unwrap())
+    let mut child = Command::new(env::current_exe().unwrap());
+    child
         .args(["--exact", "session::offline_session"])
         .env("HOME", &home)
         .env("ALLMEDIA_SESSION_TEST_HOME", &home)
@@ -23,11 +32,16 @@ fn offline_session() {
         .env_remove("PLEX_BASE_URL")
         .env_remove("PLEX_TOKEN")
         .env_remove("MUSIC_ASSISTANT_BASE_URL")
-        .env_remove("MUSIC_ASSISTANT_TOKEN")
+        .env_remove("MUSIC_ASSISTANT_TOKEN");
+    let result = child.status();
+    let managed = child
+        .env("PLEX_BASE_URL", "https://fixture.invalid")
+        .env("PLEX_TOKEN", "fixture")
         .status();
     let ran = home.join("completed").exists();
     fs::remove_dir_all(home).unwrap();
     assert!(result.unwrap().success());
+    assert!(managed.unwrap().success());
     assert!(ran, "isolated session did not run");
 }
 
@@ -39,14 +53,85 @@ fn isolated_session() {
     );
     check_progress(&app);
     check_books(&app);
+    check_catalogs(&app);
     check_media(&app);
     check_providers(&app);
+    crate::providers::tests::check_desktop_provider(&app);
+    let provider_file = storage::data_root().unwrap().join("providers.json");
+    fs::remove_file(&provider_file).unwrap();
+    fs::create_dir(&provider_file).unwrap();
+    assert!(app
+        .action(&json!({"action":"providerSettings","provider":"Plex"}))
+        .is_none());
+    assert!(app.action(&json!({"action":"unknown"})).is_none());
     check_replies(&app);
+    let model = app.action(&json!({"action":"model"})).unwrap();
+    assert_eq!(model["active"], "off");
+    assert_eq!(
+        app.action(&json!({"action":"useModel","id":"off"}))
+            .unwrap()["error"],
+        "Local models are disabled."
+    );
+    assert_eq!(
+        app.action(&json!({"action":"modelProgress","id":"lfm25"}))
+            .unwrap()["received"],
+        0
+    );
+    let play = app
+        .action(&json!({"action":"route","message":"play some music"}))
+        .unwrap();
+    assert_eq!(play["command"], "music");
+    let follow = app
+        .action(&json!({"action":"route","message":"Find Blue","plan":{
+        "kind":"movie","term":"Red","private":false,"play":false}}))
+        .unwrap();
+    assert_eq!(follow["plan"]["term"], "Blue");
     fs::write(
         std::path::PathBuf::from(env::var_os("HOME").unwrap()).join("completed"),
         [],
     )
     .unwrap();
+}
+
+fn check_catalogs(app: &Desktop) {
+    let catalog = |term: &str, kind: &str| {
+        let plan = media_finder::conversation::Plan::parse(term, None);
+        app.action(&json!({"action":"catalog","plan":plan,"kind":kind,
+            "local":[{"title":"Blue.wav","kind":"music","media":"local-token"}]}))
+    };
+    let movie = catalog("Blue", "movie").unwrap();
+    assert_eq!(
+        movie["items"][0]["url"],
+        "https://www.imdb.com/title/tt1234567/"
+    );
+    assert_eq!(catalog("Red", "movie").unwrap()["source"], "Wikipedia");
+    assert_eq!(
+        catalog("Blue", "series").unwrap()["items"][0]["detail"],
+        "2002 · English"
+    );
+    assert_eq!(
+        catalog("Blue", "music").unwrap()["items"][0]["local"]["media"],
+        "local-token"
+    );
+    assert!(catalog("Blue", "other").is_none());
+    assert_eq!(catalog("Blue", "book").unwrap()["items"][0]["pg"], "42");
+    let download = json!({"action":"download","pg":"42","title":" Blue "});
+    let saved = app.action(&download).unwrap();
+    assert_eq!(saved["title"], "Blue");
+    assert_eq!(app.action(&download).unwrap(), saved);
+    assert_eq!(catalog("Blue", "book").unwrap()["items"][0]["local"], saved);
+    assert!(books::read("42").is_some());
+    assert!(books::download_book("43", "missing").is_none());
+    let dir = storage::data_root().unwrap().join("Books/42");
+    fs::remove_dir_all(&dir).unwrap();
+    fs::write(&dir, "occupied").unwrap();
+    assert!(app.action(&download).is_none());
+    assert_eq!(fs::read_to_string(&dir).unwrap(), "occupied");
+    assert!(!fs::read_dir(dir.parent().unwrap()).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with('.')));
 }
 
 fn check_progress(app: &Desktop) {
@@ -94,6 +179,8 @@ fn check_books(app: &Desktop) {
     let start = app.action(&json!({"action":"start"})).unwrap();
     assert_eq!(start["items"][0]["title"], "Frankenstein");
     assert_eq!(start["items"][0]["pg"], "84");
+    let request = json!({"action":"search","plan":{"kind":"book","term":"Frankenstein","play":true,"private":true}});
+    assert!(app.action(&request).unwrap()["play"].is_null());
     assert!(books::download_book("84", "bad\ntitle").is_none());
     fs::write(dir.join("book.epub"), &bytes[..80]).unwrap();
     assert!(books::read("84").is_none());
@@ -124,6 +211,16 @@ fn check_media(app: &Desktop) {
         .unwrap();
     assert_eq!(result["play"]["uid"], saved["uid"]);
     assert_eq!(result["providers"], json!([]));
+    let movie = storage::data_root().unwrap().join("Film.mp4");
+    fs::write(&movie, b"0000ftypisom").unwrap();
+    reopened
+        .action(&json!({"action":"add","kind":"movie","paths":[movie]}))
+        .unwrap();
+    let plan = media_finder::conversation::Plan::parse("watch Film", None);
+    let result = reopened
+        .action(&json!({"action":"search","plan":plan}))
+        .unwrap();
+    assert_eq!(result["play"]["kind"], "movie");
 }
 
 fn check_providers(app: &Desktop) {

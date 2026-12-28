@@ -1,4 +1,5 @@
 """Measure Rust and AppKit source line coverage on macOS."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -27,8 +28,15 @@ def rust(directory):
         print(run.stdout.decode(errors='replace'))
         run.check_returncode()
     artifacts = (json.loads(line) for line in run.stdout.splitlines() if line.startswith(b'{'))
-    binaries = [item['executable'] for item in artifacts
-                if item['reason'] == 'compiler-artifact' and item['profile']['test'] and item['executable']]
+    tests = [item for item in artifacts
+             if item['reason'] == 'compiler-artifact' and item['profile']['test'] and item['executable']]
+    binaries = [item['executable'] for item in tests]
+    if args.real_model:
+        library = next(item['executable'] for item in tests if 'lib' in item['target']['kind'])
+        env.pop('MEDIA_FINDER_KEYWORDS_ONLY')
+        with tempfile.TemporaryDirectory() as home:
+            subprocess.run([library, '--ignored', '--exact', 'inference::tests::real_model'],
+                           env=dict(env, HOME=home), check=True)
     lib = Path(subprocess.check_output(['rustc', '--print', 'target-libdir'], text=True).strip())
     return measure(directory, lib.parent / 'bin', binaries)
 
@@ -41,6 +49,10 @@ def native(directory):
     return measure(directory, tools, [directory / 'reader', directory / 'check-controls'])
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--real-model', action='store_true',
+                    help='also test the verified model and runtime installed by scripts/setup.sh')
+args = parser.parse_args()
 os.chdir(Path(__file__).resolve().parents[1])
 os.environ['MEDIA_FINDER_KEYWORDS_ONLY'] = '1'
 with tempfile.TemporaryDirectory() as work:

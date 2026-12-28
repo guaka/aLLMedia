@@ -116,7 +116,7 @@ impl Desktop {
         let cap = || data["media"].as_str();
         match data["action"].as_str()? {
             "modelProgress" => Library::model_progress(data["id"].as_str()?),
-            action @ ("model"|"useModel"|"downloadModel"|"removeModel") =>
+            action @ ("restoreModel"|"model"|"useModel"|"downloadModel"|"removeModel") =>
                 Some(Library::models(&self.library,action,data["id"].as_str().unwrap_or_default())),
             "start" | "add" => {
                 let mut added = 0;
@@ -140,7 +140,7 @@ impl Desktop {
             "reply" => self.reply(data),
             "search" => {
                 let plan = plan()?;
-                let mut result = self.local(&plan)?;
+                let mut result = if plan.plex_only { json!({"items":[]}) } else { self.local(&plan)? };
                 result["providers"] = self.providers.lock().ok()?.1.names(&plan);
                 Some(result)
             }
@@ -220,6 +220,20 @@ mod tests {
         let mut library = Library::load(Vec::new()).unwrap();
         library.add_paths(std::slice::from_ref(&path), "any").unwrap();
         let app = Desktop::new(library);
+
+        for private in [false, true] {
+            let turn = app.action(&json!({"action":"route","message":"Silence plex","private":private})).unwrap();
+            let plan = &turn["plan"];
+            let results = app.action(&json!({"action":"search","plan":plan})).unwrap();
+            assert_eq!(results["items"], json!([]));
+            assert!(app.action(&json!({"action":"archiveSearch","plan":plan})).is_none());
+            assert!(results["play"].is_null());
+            assert!(app.action(&json!({"action":"catalog","plan":plan,"kind":"music"})).is_none());
+            if private {
+                assert_eq!(results["providers"], json!([]));
+                assert!(app.action(&json!({"action":"providerSearch","plan":plan,"provider":"Plex"})).is_none());
+            }
+        }
 
         let turn = app.action(&json!({"action":"route","message":"local: play Silence"})).unwrap();
         let plan = &turn["plan"];

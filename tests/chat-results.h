@@ -74,7 +74,7 @@ static void checkRestoredSearch(void) {
           @"items":@[@{@"title":@"Orphan"}]},
         @{@"message":@"Thanks", @"answer":@"You're welcome."}
     ]];
-    NSDictionary *snapshot = chatSnapshot(@[tab],tab);
+    NSDictionary *snapshot = chatSnapshot(@[tab],tab,NO);
     NSArray *turns = snapshot[@"tabs"][0][@"turns"];
     NSDictionary *plan = @{@"term":@"New", @"kind":@"music", @"private":@NO, @"play":@NO};
     NSArray *items = @[@{@"title":@"Local", @"detail":@"Album"},
@@ -114,9 +114,9 @@ static void checkChatRecovery(void) {
     assert([active.turns.lastObject[@"answer"] isEqual:@"Reply interrupted."]);
     assert(active.matches.count == 1 && [active.matches.firstObject count] == 2);
     assert([active.matches.firstObject[@"source"] isEqual:@"Open Library"]);
-    NSDictionary *once = chatSnapshot(tabs,active);
+    NSDictionary *once = chatSnapshot(tabs,active,NO);
     NSMutableArray *again = [NSMutableArray array];
     AMSearchTab *selected = restoreChats(once,again);
-    assert([chatSnapshot(again,selected) isEqual:once]);
+    assert([chatSnapshot(again,selected,NO) isEqual:once]);
     puts("PASS history limit, interrupted replies, corrupt entries and repeat restoration");
 }

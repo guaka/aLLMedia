@@ -10,6 +10,8 @@ pub struct Plan {
     pub kind: String,
     pub private: bool,
     pub play: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plex_only: bool,
 }
 
 fn after<'a>(s: &'a str, prefixes: &[&str]) -> Option<&'a str> {
@@ -41,8 +43,12 @@ fn refinement(s: &str, previous: &Plan) -> Option<Plan> {
     }
     let mut plan = previous.clone();
     plan.play = false;
-    if let Some(kind) = category(text) {
+    if matches!(text, "plex" | "on plex" | "in plex" | "search plex") {
+        plan.kind = "music".into();
+        plan.plex_only = true;
+    } else if let Some(kind) = category(text) {
         plan.kind = kind.into();
+        if kind != "music" { plan.plex_only = false; }
     } else if matches!(text.parse::<u16>(), Ok(1800..=2099)) && text.len() == 4 {
         if let Some((title, year)) = plan.term.rsplit_once(' ') {
             if year.len() == 4 && year.bytes().all(|c| c.is_ascii_digit()) {
@@ -57,6 +63,23 @@ fn refinement(s: &str, previous: &Plan) -> Option<Plan> {
     Some(plan)
 }
 
+fn plex_query(input: &str) -> Option<&str> {
+    if after(input, &["ask:", "chat:", "what is ", "how do ", "how can ", "why ", "explain "]).is_some() {
+        return None;
+    }
+    let text = input.trim_end_matches(['?', '!', '.']).trim_end();
+    let lower = text.to_ascii_lowercase();
+    let text = lower.strip_suffix(" please").map_or(text, |s| &text[..s.len()]);
+    let lower = text.to_ascii_lowercase();
+    let term = after(text, &["search plex for ", "search plex ", "plex:", "plex for ", "plex "])
+        .or_else(|| [" on plex", " in plex", " from plex", " plex"].iter()
+            .find_map(|suffix| lower.strip_suffix(suffix).map(|s| &text[..s.len()])))?;
+    let term = after(term, &["do you have ", "do i have ", "is there any ", "find me ",
+        "find ", "show me ", "search for ", "look up ", "play ", "listen to "]).unwrap_or(term);
+    let term = term.trim().trim_matches(['"', '“', '”']).trim();
+    (!term.is_empty()).then_some(term)
+}
+
 impl Plan {
     pub fn parse(raw: &str, previous: Option<&Plan>) -> Self {
         let input = raw.trim();
@@ -65,6 +88,9 @@ impl Plan {
         if let Some(mut plan) = previous.and_then(|p| refinement(s, p)) {
             plan.private |= private;
             return plan;
+        }
+        if let Some(term) = plex_query(s) {
+            return Self { term:term.into(), kind:"music".into(), private, play:false, plex_only:true };
         }
         let s = after(s, &["find me ", "find ", "show me ", "get me ", "get ",
             "search for ", "look up "]).unwrap_or(s);
@@ -101,7 +127,7 @@ impl Plan {
         if term.is_empty() { term = s; }
         let play = music.is_some() || watch.is_some()
             || (kind == "any" && term == s && term.chars().count() >= 3);
-        Self { term: term.into(), kind: kind.into(), private, play }
+        Self { term: term.into(), kind: kind.into(), private, play, plex_only:false }
     }
 
     pub(crate) fn filter(&self) -> Kind {
@@ -159,7 +185,7 @@ pub fn route(message: &str, previous: Option<&Plan>, only_local: bool) -> Option
     }
     let explicit = after(text, &["local:", "find:", "search:"]).is_some();
     let refined = previous.and_then(|p| refinement(text, p)).is_some();
-    if !explicit && !refined {
+    if !explicit && !refined && plex_query(text).is_none() {
         let lower = text.to_lowercase().replace('’', "'");
         let s = lower.trim_end_matches(['.', '?', '!']);
         let s = s.strip_suffix(" please").unwrap_or(s);
@@ -190,6 +216,22 @@ pub fn route(message: &str, previous: Option<&Plan>, only_local: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn plex_scope_and_followups() {
+        for input in ["Aphex Twin plex", "Can you search Plex for Aphex Twin?",
+                      "Do I have Aphex Twin on Plex?", "plex: Aphex Twin"] {
+            let plan = &route(input, None, false).unwrap()["plan"];
+            assert_eq!(plan["term"], "Aphex Twin");
+            assert_eq!(plan["plex_only"], true);
+            assert_eq!(plan["play"], false);
+        }
+        let previous = Plan::parse("Aphex Twin", None);
+        let scoped = Plan::parse("just Plex", Some(&previous));
+        assert!(scoped.plex_only && scoped.term == "Aphex Twin");
+        assert_eq!(route("Blue plex", None, true).unwrap()["plan"]["private"], true);
+        assert_eq!(route("ask: what is Plex?", None, false).unwrap()["chat"], true);
+        assert_eq!(route("How do I connect to Plex?", None, false).unwrap()["chat"], true);
+    }
     #[test]
     fn one_parser_for_catalogs_and_local_search() {
         for (q, title, kind) in [

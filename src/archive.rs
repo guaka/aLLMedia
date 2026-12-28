@@ -45,7 +45,7 @@ fn license(row: &Value) -> Option<String> {
 }
 
 fn query(plan: &Plan) -> Option<String> {
-    if plan.private || plan.term.len() > 640 {
+    if plan.private || plan.plex_only || plan.term.len() > 640 {
         return None;
     }
     let kind = match plan.kind.as_str() {

@@ -6,7 +6,16 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 
 pub(crate) fn get(url: &str, limit: u64, seconds: u8) -> Option<Vec<u8>> {
-    let mut child = Command::new("/usr/bin/curl")
+    #[cfg(not(test))]
+    let mut client = Command::new("/usr/bin/curl");
+    #[cfg(test)]
+    let mut client = {
+        // Fixed public endpoints must never be contacted by the unit suite.
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/desktop/catalog.sh"));
+        cmd
+    };
+    let mut child = client
         .args(["-q", "--proto", "=https", "--max-time", &seconds.to_string(),
             "--max-filesize", &limit.to_string(), "--fail", "--silent", "--url", url])
         .env_clear().stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped())
@@ -122,7 +131,7 @@ fn parse(source: &str, data: &Value) -> Option<Vec<Value>> {
 }
 
 pub fn lookup(plan: &Plan, kind: &str) -> Option<Value> {
-    if plan.private || !plan.accepts(kind) || plan.term.is_empty() || plan.term.len() > 640 {
+    if plan.private || plan.plex_only || !plan.accepts(kind) || plan.term.is_empty() || plan.term.len() > 640 {
         return None;
     }
     let q = encode(&plan.term);
@@ -148,6 +157,7 @@ mod tests {
 
     #[test]
     fn wikipedia_fallback_keeps_films_and_builds_links_from_metadata() {
+        assert!(parse("Unknown", &json!([{"title":"Unexpected"}])).is_none());
         let pages = json!({"pages": [
             {"id": 0, "title": "Invalid film"},
             {"id": 1, "title": "Film director"},

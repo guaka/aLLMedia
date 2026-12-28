@@ -52,6 +52,16 @@ pub fn search(query: &str) -> Option<Value> {
 }
 #[test]
 fn filters() {
+    assert!(endpoint("bad\nquery").is_none());
+    let rows = vec![json!({"qid":"movie","id":"tt1234567","l":"Fixture"}); 9];
+    assert_eq!(
+        parse(json!({"d":rows}).to_string().as_bytes())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
     assert!(endpoint("../x?")
         .unwrap()
         .ends_with("/x/%2E%2E%2Fx%3F.json"));

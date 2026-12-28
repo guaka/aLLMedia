@@ -160,6 +160,29 @@ mod tests {
         Mutex::new(Library::load(vec![]).unwrap())
     }
     #[test]
+    fn refuses_redirected_storage_and_ambiguous_saved_entries() {
+        let base = temp();
+        let lib = session();
+        let upload = |root: &Path| store(&lib, root, "music", "Blue.wav", WAV.len() as u64, WAV);
+        let root = base.0.join("root");
+        let other = base.0.join("other");
+        fs::create_dir(&other).unwrap();
+        symlink(&other, &root).unwrap();
+        assert!(upload(&root).is_none());
+        fs::remove_file(&root).unwrap();
+        fs::create_dir(&root).unwrap();
+        symlink(&other, root.join("music")).unwrap();
+        assert!(upload(&root).is_none());
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+        fs::remove_file(root.join("music")).unwrap();
+        let saved = upload(&root).unwrap();
+        let dir = root.join("music").join(saved["uid"].as_str().unwrap());
+        fs::write(dir.join("extra.wav"), WAV).unwrap();
+        fs::create_dir(root.join("music/invalid")).unwrap();
+        assert_eq!(listing(&lib, &root), serde_json::json!([]));
+    }
+
+    #[test]
     fn persisted_media_reopens_with_new_capability() {
         let base = temp();
         let first = session();

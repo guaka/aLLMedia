@@ -21,6 +21,12 @@ pub(crate) struct Model {
 }
 
 static MODELS: &[Model] = &[
+    #[cfg(test)]
+    Model {
+        id: "fixture", name: "Fixture", released: "2000-01-01", description: "Test model",
+        bytes: 3, source: "fixtures/model/resolve/main/fixture.gguf",
+        digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    },
     Model {
         id: "minicpm5-15b",
         name: "MiniCPM5 15B A2.5B",
@@ -221,7 +227,13 @@ impl Model {
         let part = self.partial_path().ok_or("Missing application data folder.")?;
         let file = File::create_new(&part)
             .map_err(|_| "Cannot create download. Check disk space and permissions.")?;
-        let result = Command::new("/usr/bin/curl")
+        let mut client = Command::new("/usr/bin/curl");
+        #[cfg(test)]
+        if self.id == "fixture" {
+            client = Command::new("/bin/sh");
+            client.args(["-c", "test -n \"$FIXTURE_MODEL\" && printf %s \"$FIXTURE_MODEL\""]);
+        }
+        let result = client
             .args([
                 "-q",
                 "--proto",
@@ -263,6 +275,12 @@ pub fn selected() -> Option<&'static Model> {
 }
 
 impl Library {
+    fn restore_model(session: &Mutex<Self>, verify: impl FnOnce() -> Option<&'static Model>) {
+        // Reading a multi-GB file must not block local searches or library loading.
+        let verified = verify();
+        session.lock().unwrap().model = verified;
+    }
+
     // Progress is independent of the library lock and the model change lock.
     pub fn model_progress(id: &str) -> Option<Value> {
         let model = lookup(id)?;
@@ -300,6 +318,10 @@ impl Library {
             let _guard = CHANGE
                 .try_lock()
                 .map_err(|_| "Another model change is in progress.")?;
+            if action == "restoreModel" {
+                Self::restore_model(session, selected);
+                return Ok(());
+            }
             if !inference::enabled() {
                 return Err("Local models are disabled.");
             }
@@ -352,6 +374,26 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_allows_keyword_search_during_verification() {
+        let session = Mutex::new(Library::load_for_desktop(vec![]).unwrap());
+        Library::restore_model(&session, || {
+            let library = session.try_lock().expect("verification must not lock the library");
+            assert!(library.model_name().is_none());
+            let result = library.find(&crate::conversation::Plan::parse("local: Dune", None));
+            assert_eq!(result["used"], false);
+            assert_eq!(result["fallback"], false);
+            lookup("lfm3")
+        });
+        assert_eq!(session.lock().unwrap().model_name(), Some("LFM3 1.7B"));
+    }
+
+    #[test]
+    fn failed_startup_check_leaves_keyword_search_available() {
+        let session = Mutex::new(Library::load_for_desktop(vec![]).unwrap());
+        Library::restore_model(&session, || None);
+        assert_eq!(session.lock().unwrap().model_list()["active"], "off");
+    }
     #[test]
     fn verification_rejects_truncation_and_same_length_corruption() {
         let fixture = Model {

@@ -20,7 +20,7 @@ mod mac;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let library = media_finder::Library::load(std::env::args().skip(1).collect())?;
+    let library = media_finder::Library::load_for_desktop(std::env::args().skip(1).collect())?;
     mac::run(library);
     Ok(())
 }

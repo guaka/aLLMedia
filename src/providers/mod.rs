@@ -3,7 +3,7 @@ mod assistant;
 mod connect;
 mod plex;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use media_finder::conversation::Plan;
 use serde_json::{json, Value};
@@ -115,7 +115,7 @@ impl Providers {
         if !eligible(plan) {
             return json!([]);
         }
-        json!(self.0.iter().map(|p| p.name()).collect::<Vec<_>>())
+        json!(self.0.iter().map(|p| p.name()).filter(|name| !plan.plex_only || *name == "Plex").collect::<Vec<_>>())
     }
 
     fn get(&self, name: &str) -> Option<&dyn Provider> {
@@ -123,7 +123,7 @@ impl Providers {
     }
 
     pub fn search(&self, name: &str, plan: &Plan) -> Option<Value> {
-        if !eligible(plan) {
+        if !eligible(plan) || (plan.plex_only && name != "Plex") {
             return None;
         }
         let items: Vec<_> = self

@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::thread;
 
-fn mock(responses: Vec<Value>) -> (Server, thread::JoinHandle<Vec<(String, Value)>>) {
+pub(super) fn mock(responses: Vec<Value>) -> (Server, thread::JoinHandle<Vec<(String, Value)>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let handle = thread::spawn(move || {
@@ -35,6 +35,70 @@ fn mock(responses: Vec<Value>) -> (Server, thread::JoinHandle<Vec<(String, Value
             .collect()
     });
     (Server::new(&url, Some("secret".into())).unwrap(), handle)
+}
+
+#[test]
+fn rejected_login_and_invalid_player_choices() {
+    let (server, calls) = mock(vec![json!({"success":false}), json!({"error_code":401})]);
+    let login = json!({"provider":"Music Assistant","username":"fixture","url":server.base});
+    assert!(Providers::connect(&login).unwrap()["error"].is_string());
+    let assistant = assistant::Assistant(server);
+    assert!(assistant.search("Blue").is_none());
+    calls.join().unwrap();
+    assert!(assistant.play("bad", None).is_none());
+    assert!(assistant.play("library://track/4", Some("")).is_none());
+    assert!(Providers::connect(&json!({"provider":"unknown"})).is_none());
+    assert!(
+        Providers::connect(&json!({"provider":"Plex","url":"file:///bad"})).unwrap()["error"]
+            .is_string()
+    );
+}
+
+// Called only in the temporary HOME created by the desktop session test.
+pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
+    let (server, calls) = mock(vec![
+        json!({"MediaContainer":{"Hub":[{"Metadata":[
+            {"type":"track","ratingKey":"4","title":"  "},
+            {"type":"track","ratingKey":"5","title":"Blue"}
+        ]}]}}),
+        json!({"MediaContainer":{"Metadata":[{"type":"track",
+            "Media":[{"Part":[{"key":"/library/parts/5/music.mp3"}]}]}]}}),
+    ]);
+    let save =
+        json!({"action":"providerSave","provider":"Plex","url":server.base,"token":"fixture"});
+    app.action(&save).unwrap();
+    let plan = Plan::parse("play Blue", None);
+    let result = app
+        .action(&json!({"action":"providerSearch","provider":"Plex","plan":plan}))
+        .unwrap();
+    assert_eq!(result["items"].as_array().unwrap().len(), 1);
+    let track = &result["items"][0];
+    assert_eq!(track["track"], "5");
+    let play = json!({"action":"providerPlay","provider":"Plex","track":track["track"],"version":track["version"]});
+    let response = app.action(&play).unwrap();
+    assert_eq!(
+        response["stream"],
+        format!(
+            "{}/library/parts/5/music.mp3?X-Plex-Token=fixture",
+            server.base
+        )
+    );
+    app.action(&json!({"action":"providerSave","provider":"Plex","disconnect":true}))
+        .unwrap();
+    assert_eq!(app.action(&play), Some(json!({"stale":true})));
+    assert_eq!(calls.join().unwrap().len(), 2);
+}
+
+#[test]
+fn empty_results_and_non_track_metadata_cannot_start_playback() {
+    let (server, calls) = mock(vec![
+        json!({"MediaContainer":{"size":0}}),
+        json!({"MediaContainer":{"Metadata":[{"type":"movie"}]}}),
+    ]);
+    let plex = plex::Plex(server);
+    assert!(plex.search("none").unwrap().is_empty());
+    assert!(plex.play("9", None).is_none());
+    calls.join().unwrap();
 }
 
 #[test]
@@ -86,6 +150,9 @@ fn assistant_search_choose_and_send() {
         ..Plan::default()
     };
     assert_eq!(providers.names(&plan), json!(["Music Assistant"]));
+    let scoped = Plan::parse("Blue plex", None);
+    assert_eq!(providers.names(&scoped), json!([]));
+    assert!(providers.search("Music Assistant", &scoped).is_none());
     plan.private = true;
     assert_eq!(providers.names(&plan), json!([]));
     assert!(providers.search("Music Assistant", &plan).is_none());

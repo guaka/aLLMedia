@@ -23,8 +23,10 @@ static NSMutableDictionary *chatTurn(id row) {
     id plan = row[@"plan"];
     if ([plan isKindOfClass:NSDictionary.class] && [plan[@"term"] isKindOfClass:NSString.class]
         && [plan[@"kind"] isKindOfClass:NSString.class]) {
-        turn[@"plan"] = @{@"term":plan[@"term"], @"kind":plan[@"kind"],
-                          @"private":@(![plan[@"private"] isEqual:@NO]), @"play":@NO};
+        NSMutableDictionary *savedPlan = [@{@"term":plan[@"term"], @"kind":plan[@"kind"],
+                          @"private":@(![plan[@"private"] isEqual:@NO]), @"play":@NO} mutableCopy];
+        if ([plan[@"plex_only"] isEqual:@YES]) savedPlan[@"plex_only"] = @YES;
+        turn[@"plan"] = savedPlan;
         turn[@"collapsed"] = @([row[@"collapsed"] isEqual:@YES]);
         NSMutableArray *items = [chatResults(row[@"items"]) mutableCopy];
         if ([row[@"groups"] isKindOfClass:NSArray.class]) {
@@ -49,16 +51,27 @@ static NSArray *chatHistory(id rows) {
     return history;
 }
 
-static NSDictionary *chatSnapshot(NSArray<AMSearchTab *> *tabs, AMSearchTab *active) {
+static BOOL savedLocalOnly(id state) {
+    if (![state isKindOfClass:NSDictionary.class]) return NO;
+    if (state[@"localOnly"]) return [state[@"localOnly"] isEqual:@YES];
+    // Older versions stored the preference separately in every chat.
+    if ([state[@"tabs"] isKindOfClass:NSArray.class]) {
+        for (id entry in state[@"tabs"])
+            if ([entry isKindOfClass:NSDictionary.class] && [entry[@"localOnly"] isEqual:@YES]) return YES;
+    }
+    return NO;
+}
+
+static NSDictionary *chatSnapshot(NSArray<AMSearchTab *> *tabs, AMSearchTab *active, BOOL localOnly) {
     NSMutableArray *chats = [NSMutableArray array];
     for (AMSearchTab *tab in tabs) {
         NSString *draft = tab.draft ?: @"";
         if ([[draft stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString
                 hasPrefix:@"magnet:"]) draft = @"";
         [chats addObject:@{@"turns":chatHistory(tab.turns), @"draft":draft,
-                           @"localOnly":@(tab.localOnly), @"scroll":@(tab.origin.y)}];
+                           @"scroll":@(tab.origin.y)}];
     }
-    return @{@"tabs":chats, @"selected":@([tabs indexOfObjectIdenticalTo:active])};
+    return @{@"tabs":chats, @"selected":@([tabs indexOfObjectIdenticalTo:active]), @"localOnly":@(localOnly)};
 }
 
 static NSURL *chatFile(void) {
@@ -86,7 +99,6 @@ static AMSearchTab *restoreChats(id state, NSMutableArray<AMSearchTab *> *tabs) 
         if (![entry isKindOfClass:NSDictionary.class]) continue;
         AMSearchTab *tab = [AMSearchTab new];
         if ([entry[@"draft"] isKindOfClass:NSString.class]) tab.draft = entry[@"draft"];
-        tab.localOnly = [entry[@"localOnly"] isEqual:@YES];
         if ([entry[@"scroll"] isKindOfClass:NSNumber.class]) tab.origin = NSMakePoint(0,[entry[@"scroll"] doubleValue]);
         [tab.turns addObjectsFromArray:chatHistory(entry[@"turns"])];
         for (NSDictionary *turn in tab.turns.reverseObjectEnumerator) {
