@@ -209,11 +209,11 @@ static void checkConnections(void) {
     NSTextField *status = [plex valueForKey:@"status"];
     NSButton *primary = [plex valueForKey:@"primary"];
     NSButton *remove = [plex valueForKey:@"remove"];
-    NSString *connected = status.stringValue;
+    assert([status.stringValue isEqual:@"Saved"]);
     [plex check:@{} urls:@[@"offline",@"https://plex.example.org"] index:0];
     assert(!primary.enabled && [remove.title isEqual:@"Cancel"]);
     awaitResult(^BOOL{ return primary.enabled; });
-    assert([status.stringValue isEqual:connected]);
+    assert([status.stringValue isEqual:@"Connected"]);
     [plex check:@{} urls:@[@"offline"] index:0];
     awaitResult(^BOOL{ return primary.enabled; });
     assert([status.stringValue isEqual:@"Offline"] && !remove.hidden);
@@ -221,7 +221,7 @@ static void checkConnections(void) {
     assert([status.stringValue containsString:@"Could not remove"]);
     [plex check:@{} urls:@[@"offline"] index:0];
     [plex remove:nil];
-    assert([status.stringValue isEqual:connected]);
+    assert([status.stringValue isEqual:@"Saved"]);
     [plex pair:@{@"action":@"providerConnect",@"client":@"fixture"} remaining:1];
     awaitResult(^BOOL{ return [status.stringValue containsString:@"No secure"]; });
 

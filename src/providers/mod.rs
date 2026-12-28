@@ -24,6 +24,7 @@ enum Playback {
 
 trait Provider: Send + Sync {
     fn name(&self) -> &'static str;
+    fn music_library(&self) -> Option<bool> { None }
     fn search(&self, term: &str) -> Option<Vec<Track>>;
     fn play(&self, id: &str, target: Option<&str>) -> Option<Playback>;
 }
@@ -120,6 +121,10 @@ impl Providers {
 
     fn get(&self, name: &str) -> Option<&dyn Provider> {
         self.0.iter().find(|p| p.name() == name).map(Box::as_ref)
+    }
+
+    pub fn plex_status(&self) -> Option<Value> {
+        Some(json!({"music":self.get("Plex")?.music_library()?}))
     }
 
     pub fn search(&self, name: &str, plan: &Plan) -> Option<Value> {

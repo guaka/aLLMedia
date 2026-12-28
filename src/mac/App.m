@@ -88,7 +88,7 @@ static NSView *spacer(void) {
 #import "Chats.h"
 #import "ResultRow.h"
 #import "Connections.h"
-@interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
+@interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTabViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @end
 
 @implementation AMApp {
@@ -390,6 +390,8 @@ static NSView *spacer(void) {
         [_settings center];
     }
     [self renderSettings];
+    if ([_settingsTabs.selectedTabViewItem.identifier isEqual:@"Plex"])
+        [_plexConnection verifyPlex:_private.state == NSControlStateValueOn];
     [_settings makeKeyAndOrderFront:nil];
 }
 
@@ -495,18 +497,8 @@ static NSView *spacer(void) {
             [self setupTorrents:item.view];
             continue;
         }
-        BOOL plex = [name isEqual:@"Plex"];
-        AMConnection *connection = plex ? _plexConnection : _assistantConnection;
-        NSTextField *hint = [NSTextField wrappingLabelWithString:plex ?
-            @"Search your Plex music library and play tracks on this Mac. Sign in through your browser or enter a server address and token manually." :
-            @"Search your Music Assistant library and choose a player for each track. Connect to discover nearby servers or enter a server address and access token."];
-        NSTextField *notice = [NSTextField wrappingLabelWithString:
-            @"Tokens are stored in an owner-only plain-text file on this Mac. Use HTTPS on untrusted networks. Local only skips this service during searches."];
-        notice.font = [NSFont systemFontOfSize:12];
-        notice.textColor = NSColor.secondaryLabelColor;
-        NSStackView *page = stack(@[connection.view,hint,notice],YES,16);
+        NSStackView *page = [name isEqual:@"Plex"] ? _plexConnection.view : _assistantConnection.view;
         [item.view addSubview:page];
-        for (NSView *row in page.arrangedSubviews) [row.widthAnchor constraintEqualToAnchor:page.widthAnchor].active = YES;
         [NSLayoutConstraint activateConstraints:@[
             [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
             [page.leadingAnchor constraintEqualToAnchor:item.view.leadingAnchor constant:24],
@@ -514,6 +506,12 @@ static NSView *spacer(void) {
         ]];
     }
     [_settingsTabs selectTabViewItemAtIndex:0];
+    _settingsTabs.delegate = self;
+}
+
+- (void)tabView:(NSTabView *)tabs didSelectTabViewItem:(NSTabViewItem *)item {
+    if ([item.identifier isEqual:@"Plex"])
+        [_plexConnection verifyPlex:_private.state == NSControlStateValueOn];
 }
 
 - (void)renderSettings {

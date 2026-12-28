@@ -73,6 +73,7 @@ pub(crate) fn check_failed_save() {
 
 pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
     let (server, calls) = mock(vec![
+        json!({"MediaContainer":{"Directory":[{"type":"artist"}]}}),
         json!({"MediaContainer":{"Hub":[{"Metadata":[
             {"type":"track","ratingKey":"4","title":"  "},
             {"type":"track","ratingKey":"5","title":"Blue"}
@@ -83,6 +84,7 @@ pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
     let save =
         json!({"action":"providerSave","provider":"Plex","url":server.base,"token":"fixture"});
     app.action(&save).unwrap();
+    assert_eq!(app.action(&json!({"action":"plexStatus"})), Some(json!({"music":true})));
     let plan = Plan::parse("play Blue", None);
     let result = app
         .action(&json!({"action":"providerSearch","provider":"Plex","plan":plan}))
@@ -102,7 +104,57 @@ pub(crate) fn check_desktop_provider(app: &crate::desktop::Desktop) {
     app.action(&json!({"action":"providerSave","provider":"Plex","disconnect":true}))
         .unwrap();
     assert_eq!(app.action(&play), Some(json!({"stale":true})));
-    assert_eq!(calls.join().unwrap().len(), 2);
+    assert_eq!(calls.join().unwrap().len(), 3);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "requires a configured Plex library and PLEX_TEST_ARTIST; prepares an AVPlayer item without playing"]
+fn live_plex_artist() {
+    let artist = std::env::var("PLEX_TEST_ARTIST").unwrap();
+    let app = crate::desktop::Desktop::new(media_finder::Library::load_for_desktop(vec![]).unwrap());
+    assert_eq!(app.action(&json!({"action":"plexStatus"})), Some(json!({"music":true})));
+    let query = app.action(&json!({"action":"route","message":format!("{artist} plex")})).unwrap();
+    let plan = &query["plan"];
+    let search = app.action(&json!({"action":"search","plan":plan})).unwrap();
+    assert_eq!(search["providers"], json!(["Plex"]));
+    let group = app.action(&json!({"action":"providerSearch","provider":"Plex","plan":plan})).unwrap();
+    let items = group["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    assert!(items.iter().all(|i| i["detail"].as_str().unwrap().to_lowercase() == artist.to_lowercase()));
+    eprintln!("Matched {} artist tracks", items.len());
+    let item = &items[0];
+    let result = app.action(&json!({"action":"providerPlay","provider":"Plex",
+        "track":item["track"],"version":item["version"]})).unwrap();
+    // Keep the signed URL off the command line and out of test logs.
+    let mut child = Command::new("/usr/bin/swift").arg("tests/desktop/plex.swift")
+        .stdin(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    writeln!(child.stdin.take().unwrap(), "{}", result["stream"].as_str().unwrap()).unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn plex_expands_artist_and_album_matches_with_safe_fallback() {
+    for (kind, endpoint) in [("artist", "allLeaves"), ("album", "children")] {
+        let hubs = json!({"MediaContainer":{"Hub":[{"Metadata":[
+            {"type":"track","title":"Loose match","ratingKey":"4"},
+            {"type":kind,"title":"Blue","ratingKey":"5"}
+        ]}]}});
+        let (server, calls) = mock(vec![
+            hubs.clone(),
+            json!({"MediaContainer":{"Metadata":[{"type":"track","ratingKey":"6","title":"Track","grandparentTitle":"Blue"}]}}),
+            hubs, json!({"MediaContainer":{"Metadata":[]}}),
+            json!({"MediaContainer":{"Directory":[{"type":"movie"}]}}),
+        ]);
+        let plex = plex::Plex(server);
+        let tracks = plex.search("blue").unwrap();
+        assert_eq!(tracks[0].id, "6");
+        assert_eq!(tracks[0].artist, "Blue");
+        assert_eq!(plex.search("Blue").unwrap()[0].id, "4");
+        assert_eq!(plex.music_library(), Some(false));
+        let requests = calls.join().unwrap();
+        assert!(requests[1].0.starts_with(&format!("GET /library/metadata/5/{endpoint}?")));
+    }
 }
 
 #[test]
