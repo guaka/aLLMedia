@@ -79,18 +79,7 @@ fn catalog() -> Connection {
         .unwrap();
     db
 }
-fn episode(path: &Path) -> bool {
-    let path = path.to_string_lossy().to_ascii_lowercase();
-    let digits = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
-    path.match_indices('s').any(|(i, _)| {
-        let rest = &path[i+1..];
-        if let Some(number) = rest.strip_prefix("eason") {
-            return digits(number.trim_start_matches([' ', '-', '_']));
-        }
-        digits(rest) && rest.trim_start_matches(|c: char| c.is_ascii_digit())
-            .strip_prefix('e').is_some_and(digits)
-    })
-}
+mod media;
 
 fn scan(db: &Connection, path: &Path, filter: &str, depth: u8, budget: &mut usize) -> std::io::Result<()> {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return Ok(()) };
@@ -108,17 +97,8 @@ fn scan(db: &Connection, path: &Path, filter: &str, depth: u8, budget: &mut usiz
         }
     }
     if !meta.is_file() { return Ok(()); }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-    let kind = match ext.as_str() {
-        "epub" | "pdf" => "book",
-        "flac" | "mp3" | "ogg" | "wav" | "m4a" => "music",
-        "mp4" | "mkv" | "webm" | "m4v" | "mov" => match filter {
-            "series" => "series",
-            "any" if episode(path) => "series",
-            _ => "movie",
-        },
-        _ => return Ok(()),
-    };
+    let Some(kind) = media::classify(path, filter) else { return Ok(()) };
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
     if filter != "any" && filter != kind { return Ok(()); }
     let Some(file) = path.to_str() else { return Ok(()) };
     if db

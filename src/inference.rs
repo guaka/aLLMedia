@@ -25,12 +25,7 @@ pub struct Search {
     pub title: String,
 }
 
-pub fn words(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
+pub use crate::media::words;
 fn validate(raw: &str, q: &str) -> Option<Search> {
     let s: Search =
         serde_json::from_str(raw.trim().trim_end_matches("[end of text]").trim()).ok()?;
