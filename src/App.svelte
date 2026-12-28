@@ -761,20 +761,11 @@
   </article>
 {/snippet}
 {#if !turns.length}
-  <section>
-    <div class="label">{status.demo ? "Sample library" : "Your library"}</div>
-    <h1>What are you looking for?</h1>
-    <p>Ask a question, search by title, or drop files and folders here.</p>
-    <div class="suggestions">
-      {#each ["Find the movie Dune", "Recommend a book", "What can you do?"] as example}
-        <button class="action" onclick={() => send(example)}>{example}</button>
-      {/each}
-    </div>
-  </section>
+  <h1>Search, ask a question, or drop files here.</h1>
   {#each picked.slice(0, 100) as item}{@render localRow(item)}{/each}
   {#if initial}<details open={!status.demo}>
       <summary>
-        {status.demo ? "Browse the eight samples" : "Browse local matches"}
+        {status.demo ? "Samples" : "Browse local matches"}
       </summary>
       {#each initial.items as item}{@render localRow(item)}{/each}
     </details>{/if}
@@ -1072,8 +1063,7 @@
   }
 
   .actions,
-  .row,
-  .suggestions {
+  .row {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1218,25 +1208,15 @@
     font-size: 32px;
     color: #08765a;
   }
-  small,
-  .label {
+  small {
     color: #08634b;
     font-weight: 600;
   }
-  section {
-    padding: 60px 0 40px;
-  }
-  .label {
-    text-transform: uppercase;
-    font-size: 12px;
-    letter-spacing: 1.6px;
-  }
   h1 {
     font:
-      normal clamp(32px, 5.6vw, 58px)/1.07 Georgia,
-      serif;
-    letter-spacing: -0.045em;
-    margin: 14px 0 28px;
+      500 clamp(20px, 2vw, 28px)/1.3 system-ui,
+      sans-serif;
+    margin: 32px 0 16px;
   }
   form {
     padding: 7px;
@@ -1344,9 +1324,6 @@
   }
 
   @media (max-width: 550px) {
-    section {
-      padding: 38px 0 26px;
-    }
     .submit {
       padding: 12px;
       font-size: 14px;
