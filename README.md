@@ -1,54 +1,36 @@
 # aLLMedia
 
-**0.1.3 development build** · [Mac guide](MAC.md) · [Build from source](BUILD.md) · [Previous 0.1.2 release](https://github.com/guaka/aLLMedia/releases/tag/v0.1.2)
+**0.1.3 development build** · [Mac guide](MAC.md) · [Build and test](BUILD.md) · [Previous 0.1.2 release](https://github.com/guaka/aLLMedia/releases/tag/v0.1.2)
 
-Search books, films, TV series and music in one conversation. Try “Find the movie Dune”, “the book instead” and “Tell me about the first result”. Ask for a recommendation or control playback with “pause”, “resume” and “play the second one”.
+aLLMedia is a native Mac app for books, films, TV series and music. Rust handles library indexing, chat commands, online catalogs, local inference and saved media. AppKit draws the window and EPUB reader. AVKit plays files from your Mac. Everything runs in one desktop app without a web view or local HTTP server.
 
-Drop folders into the app to add files for the session. **Save to aLLMedia** keeps a separate copy of supported audio or video from your device. Saved files can be up to 16 GiB each. Playback progress for those copies stays local. **Download EPUB** saves eligible Project Gutenberg editions to the app. **Read EPUB** opens a saved or dropped book with chapter navigation, adjustable text, themes and local progress. The text reader accepts unencrypted EPUBs up to 32 MiB, subject to expansion limits. It omits images, scripts and publisher styling.
+## Run on macOS
 
-The Rust library handles local search, file access and model validation. The Svelte interface runs in a browser or a native macOS window. The development executable still uses the original name `media-finder`.
-
-## Run
-
-Use a trusted checkout on Linux with Rust 1.85+ and a C compiler. IMDb and Project Gutenberg use `/usr/bin/curl`. For local inference install curl, GNU coreutils, tar, util-linux and Bubblewrap with user namespaces enabled. No root privileges are needed to run the app.
+Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xcode Command Line Tools and Rust 1.85+.
 
 ```sh
-cargo run --release --locked
+cargo run --locked --release
 ```
 
-Open the full private link printed in the terminal on the same laptop. Try “Find the movie Dune” in the sample library. Follow up with “the book instead”. The composer shows model availability, and local results indicate which method ran. Stop the service with Ctrl+C. Skip setup for keyword-only use.
+You can also double-click **Start aLLMedia.command**. The executable keeps its original development name, `media-finder`. On Apple Silicon, a source build downloads and verifies Qwen and llama.cpp on first launch (about 415 MB). The packaged app includes them. Intel Macs use keyword search. For keyword mode without model setup, run `MEDIA_FINDER_KEYWORDS_ONLY=1 cargo run --locked --release`.
 
-After building, start directly with your own folders. Supply only directories you want indexed. Repeat arguments as needed.
+## Try it
+
+- Click **Add Files…** or drag files or folders into the window. Try “Find the movie Dune”, “the book instead” and “Tell me about the first result”.
+- Select **Local only** or type `local: Dune` to skip online catalogs. Use `search: Help` to search for a title that looks like a command.
+- Play a local file or try “play the second one”, “pause”, “resume” and “what’s playing?”. **Save to aLLMedia** keeps a separate copy of supported audio or video up to 16 GiB. Playback progress for saved copies stays on your Mac.
+- **Download EPUB** saves eligible Project Gutenberg editions. **Read EPUB** opens a saved or dropped book with chapter navigation, adjustable text, themes and local progress. The text reader accepts unencrypted EPUBs up to 32 MiB with limits on expanded text.
+
+To index specific folders at startup, pass one or more category assignments.
 
 ```sh
-./target/release/media-finder book="$HOME/Books" movie="$HOME/Movies" music="$HOME/Music" series="$HOME/Shows"
+cargo run --locked --release -- book="$HOME/Books" movie="$HOME/Movies" music="$HOME/Music" series="$HOME/Shows"
 ```
 
-The command-line scanner uses filenames and extensions only. It skips hidden entries and symlinks, visits up to 24 directory levels and stops with an error above 50,000 entries. The first 100 matches are shown. Restart to rescan. Rebuild if you move the checkout because the local runtime location is fixed at build time.
+## Privacy and storage
 
-## Trust boundaries
+The scanner uses filenames and extensions. It skips hidden entries and symlinks, goes up to 24 directory levels deep and limits a scan to 50,000 entries. The app shows up to 100 local matches. Open only folders you trust. Playback depends on your Mac’s codecs. Saved books, media and progress live under `~/Library/Application Support/aLLMedia/`. **New Chat** clears the conversation and stops playback. It leaves the library and progress intact.
 
-- Setup downloads [Qwen3 0.6B Q4_K_M](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) and [llama.cpp b13735](https://github.com/ggml-org/llama.cpp/releases/tag/b13735). It checks pinned SHA-256 digests before installation. Keep the checkout and ignored .local directory private and trusted. The app verifies the model at startup. It does not update itself.
-- The inference subprocess receives just the prompt over stdin. On Apple Silicon the launcher tests a deny-by-default sandbox-exec policy with CPU and wall-clock limits. On Linux, Bubblewrap isolates networking and mounts a minimal runtime, model, grammar, system libraries and private process view. The Linux runner limits memory, time and generated tokens. Failure falls back to keyword search without retrying outside the sandbox.
-- For searches, Rust validates the model’s category and restricts title words to the query. For questions, the model can receive recent turns and result summaries. Its answer is displayed as text and cannot trigger actions. Model replies and classifications can be inaccurate. Set `MEDIA_FINDER_KEYWORDS_ONLY=1` before launch to disable inference.
-- The browser uses a random per-run link, loopback binding, exact host and origin checks, a session header and a restrictive content security policy. Keep the link private. The session token stays in tab storage. Do not expose the port through a proxy. The service assumes a trusted local machine.
-- Title searches normally send terms to online catalogs. Use `local: Dune` to keep a search on this device or `search: Help` to force a title search. A category in the request narrows the providers. Follow-ups can reuse an earlier title. Up to 30 turns stay in memory until New chat, reload or exit.
-- IMDb supplies movie metadata with Wikipedia as a fallback. Series use TVmaze, books use Open Library and YouTube titles come through Piped. Named links open approved sites in your browser. JustWatch US lists viewing options. The app does not open YouTube, load embedded advertisements, or fetch music, films or episodes. External sites control their own advertising and availability.
-- Audio and video play from user-supplied files. A matching artist or play request can start a local track. Scanned playable files use random identifiers, device and inode checks, media header checks and byte ranges. Select trusted folders. Media decoding depends on browser codec support.
-- Downloading a public EPUB contacts Project Gutenberg. Books and reading progress live under `~/Library/Application Support/aLLMedia/Books/` on Mac and `~/.local/share/aLLMedia/Books/` on Linux. Saved audio and video live in the adjacent `Media/` folder. New chat leaves saved media and progress intact.
+Title searches normally send the search term to online catalogs. The app uses IMDb with Wikipedia as a fallback, TVmaze, Open Library and music title metadata from Piped. A category narrows which providers are contacted. Linked results open in your default browser. JustWatch US lists viewing options. Music listings play only matching local tracks. No online audio or video is fetched.
 
-## Checks
-
-```sh
-npm test
-cargo test --release -- --ignored --nocapture
-cargo build --release
-export CHROMIUM=/path/to/chromium
-node scripts/check.mjs
-node scripts/check-player.mjs
-node scripts/check-saved.mjs
-node scripts/check-drop.mjs
-node scripts/check-reader.mjs
-```
-
-The ignored inference test and `scripts/check.mjs` require the installed model and sandbox. The checks cover catalog actions, local replies, playback controls, saved media, recursive folder drops and EPUB reading across restarts. They use mocked catalogs, silent audio and a generated EPUB. Pass a local EPUB path to `node scripts/check-reader.mjs` to exercise a real book with at least two readable sections.
+The app keeps up to 30 turns in memory. A local reply can use recent messages and result summaries. Model output never issues commands or picks network destinations. On Apple Silicon, [Qwen3 0.6B Q4_K_M](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) runs with [llama.cpp b13735](https://github.com/ggml-org/llama.cpp/releases/tag/b13735). Setup checks pinned SHA-256 digests, and startup verifies the model. The runner restricts access with sandbox-exec and time limits. Failure falls back to keyword search. Keep the checkout and its ignored `.local` folder private and trusted.

@@ -2,10 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 export MEDIA_FINDER_KEYWORDS_ONLY=1
-npm run build
-git diff --exit-code -- dist/
 cargo test --release --locked
-cargo build --release --locked
-for check in check-drop check check-reader check-player check-saved; do
-  node "scripts/$check.mjs"
-done
+if [ "$(uname -s)" = Darwin ]; then
+  cargo build --release --locked
+  python3 scripts/check-reader.py
+fi

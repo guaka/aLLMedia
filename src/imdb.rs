@@ -1,6 +1,5 @@
 // Fixed metadata endpoint. Never forward provider URLs, HTML or credentials.
 use serde_json::{json, Value};
-use std::io::Read;
 fn endpoint(query: &str) -> Option<String> {
     let term = query.trim().to_lowercase();
     if term.is_empty() || term.len() > 640 || term.chars().any(char::is_control) {
@@ -49,32 +48,7 @@ pub fn valid_id(id: &str) -> bool {
         .is_some_and(|s| (7..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
 }
 pub fn search(query: &str) -> Option<Value> {
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("/usr/bin/curl")
-        .args([
-            "-q",
-            "--proto",
-            "=https",
-            "--max-time",
-            "5",
-            "--max-filesize",
-            "524288",
-            "--fail",
-            "--silent",
-            &endpoint(query)?,
-        ])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let mut raw = Vec::new();
-    let read = child.stdout.take()?.take(524289).read_to_end(&mut raw);
-    if !child.wait().ok()?.success() || read.is_err() || raw.len() > 524288 {
-        return None;
-    }
-    parse(&raw)
+    parse(&crate::catalogs::get(&endpoint(query)?, 524288, 5)?)
 }
 #[test]
 fn filters() {

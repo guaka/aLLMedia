@@ -18,6 +18,8 @@ exec /usr/bin/sandbox-exec \
     (allow process-exec (literal (param "BIN")))
     (allow sysctl-read)
     (allow file-read-metadata)
+    ; dyld opens the root directory on startup. Do not grant subtree access.
+    (allow file-read-data (literal "/"))
     (allow file-read* file-map-executable
       (subpath "/System/Library") (subpath "/usr/lib")
       (subpath "/private/var/db/dyld") (subpath (param "RUNTIME")))

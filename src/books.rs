@@ -3,7 +3,6 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 const LIMIT: u64 = 32 * 1024 * 1024;
 
@@ -48,31 +47,9 @@ fn download(id: &str) -> Option<Vec<u8>> {
     if !valid(id) {
         return None;
     }
-    let mut child = Command::new("/usr/bin/curl")
-        .args([
-            "-q",
-            "--proto",
-            "=https",
-            "--max-time",
-            "40",
-            "--max-filesize",
-            &LIMIT.to_string(),
-            "--fail",
-            "--silent",
-            &format!("https://www.gutenberg.org/cache/epub/{id}/pg{id}-images-3.epub"),
-        ])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let mut data = Vec::new();
-    let read = child.stdout.take()?.take(LIMIT + 1).read_to_end(&mut data);
-    if !child.wait().ok()?.success() || read.is_err() || data.len() as u64 > LIMIT || !epub(&data) {
-        return None;
-    }
-    Some(data)
+    let url = format!("https://www.gutenberg.org/cache/epub/{id}/pg{id}-images-3.epub");
+    let data = crate::catalogs::get(&url, LIMIT, 40)?;
+    epub(&data).then_some(data)
 }
 fn save(base: &Path, id: &str, title: &str) -> Option<Value> {
     if !valid(id) || title.is_empty() || title.len() > 800 || title.chars().any(char::is_control) {
@@ -95,27 +72,17 @@ fn save(base: &Path, id: &str, title: &str) -> Option<Value> {
     }
     entry(base, id)
 }
-pub fn handle(route: &str, body: &str) -> Option<Value> {
+pub fn list() -> Option<Vec<Value>> {
     let base = root()?;
-    let input: Value = serde_json::from_str(body).ok()?;
-    if route == "/books" {
-        let rows: Vec<_> = fs::read_dir(&base)
-            .into_iter()
-            .flatten()
-            .filter_map(|row| entry(&base, row.ok()?.file_name().to_str()?))
-            .collect();
-        return Some(Value::Array(rows));
-    }
-    let id = input["pg"].as_str()?;
-    if route == "/download" {
-        return save(&base, id, input["title"].as_str()?.trim());
-    }
-    None
+    Some(fs::read_dir(&base).into_iter().flatten()
+        .filter_map(|row| entry(&base, row.ok()?.file_name().to_str()?)).collect())
 }
-pub fn read(body: &str) -> Option<Vec<u8>> {
+pub fn download_book(id: &str, title: &str) -> Option<Value> {
+    save(&root()?, id, title.trim())
+}
+pub fn read(id: &str) -> Option<Vec<u8>> {
     let base = root()?;
-    let id = serde_json::from_str::<String>(body).ok()?;
-    entry(&base, &id)?;
+    entry(&base, id)?;
     let mut bytes = Vec::new();
     fs::File::open(base.join(id).join("book.epub"))
         .ok()?
@@ -124,8 +91,7 @@ pub fn read(body: &str) -> Option<Vec<u8>> {
         .ok()?;
     (bytes.len() as u64 <= LIMIT && epub(&bytes)).then_some(bytes)
 }
-pub fn position(body: &str) -> Option<Value> {
-    let input: Value = serde_json::from_str(body).ok()?;
+pub fn position(input: &Value) -> Option<Value> {
     let key = input["key"].as_str()?;
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
