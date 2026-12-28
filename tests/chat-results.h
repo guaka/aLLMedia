@@ -41,7 +41,11 @@ static void checkResultRows(void) {
     assert([play.payload isEqual:track]);
     [matched setFrameSize:NSMakeSize(640,58)];
     [matched layoutSubtreeIfNeeded];
-    assert(NSMaxX(play.frame) <= 640 && play.frame.size.width >= play.intrinsicContentSize.width);
+    // Older AppKit versions extend button shadows beyond the layout bounds.
+    NSRect button = [play alignmentRectForFrame:play.frame];
+    NSRect bounds = [play.superview convertRect:matched.bounds fromView:matched];
+    assert(NSMinX(button) >= NSMinX(bounds)-1 && NSMaxX(button) <= NSMaxX(bounds)+1);
+    assert(NSWidth(button)+1 >= play.intrinsicContentSize.width);
     puts("PASS source icons, accessibility and wide/narrow result rows");
 }
 
