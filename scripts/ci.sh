@@ -6,4 +6,8 @@ cargo test --release --locked
 if [ "$(uname -s)" = Darwin ]; then
   cargo build --release --locked
   python3 scripts/check-reader.py
+  clang -fobjc-arc -fblocks -Isrc/mac -DAM_VERSION='"test"' -DAM_BUILD_EPOCH=0 \
+    tests/controls.m src/mac/Reader.m -framework AppKit -framework Foundation \
+    -framework AVKit -framework AVFoundation -framework CoreMedia -larchive -o target/check-controls
+  target/check-controls
 fi

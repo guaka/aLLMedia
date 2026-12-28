@@ -108,6 +108,7 @@ impl Desktop {
         let plan = || serde_json::from_value::<Plan>(data["plan"].clone()).ok();
         let cap = || data["media"].as_str();
         match data["action"].as_str()? {
+            "modelProgress" => Library::model_progress(data["id"].as_str()?),
             action @ ("model"|"useModel"|"downloadModel"|"removeModel") =>
                 Some(Library::models(&self.library,action,data["id"].as_str().unwrap_or_default())),
             "start" | "add" => {

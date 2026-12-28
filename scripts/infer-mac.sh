@@ -2,7 +2,7 @@
 set -eu
 # No fallback to a bare executable if sandbox-exec or the policy fails.
 ulimit -c 0
-ulimit -t 35
+ulimit -t 180
 root=$(pwd -P)
 runtime="${MF_RUNTIME:?}"
 if [ "${MF_MODE:-search}" = chat ]; then

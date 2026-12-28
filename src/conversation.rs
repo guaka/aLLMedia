@@ -87,8 +87,15 @@ impl Plan {
                 term = rest.trim_start();
             }
         }
-        if term.to_ascii_lowercase().ends_with(" on youtube") {
-            term = &term[..term.len() - " on youtube".len()];
+        let youtube = after(term, &["yt ", "youtube "]).or_else(|| {
+            let lower = term.to_ascii_lowercase();
+            [" on youtube", " on yt"].iter().find_map(|suffix| {
+                lower.strip_suffix(suffix).map(|title| &term[..title.len()])
+            })
+        });
+        if let Some(title) = youtube {
+            term = title;
+            kind = "music";
         }
         term = term.trim_matches(['"', '“', '”']).trim();
         if term.is_empty() { term = s; }
@@ -196,6 +203,16 @@ mod tests {
             assert_eq!(plan.term, title);
             assert_eq!(plan.kind, kind);
         }
+    }
+    #[test]
+    fn youtube_play_requests_allow_local_playback() {
+        for input in ["play yt Blue", "watch Blue on YouTube", "play Blue on YT", "YouTube Blue"] {
+            let plan = Plan::parse(input, None);
+            assert_eq!(plan.term, "Blue");
+            assert_eq!(plan.kind, "music");
+            assert_eq!(plan.play, input != "YouTube Blue");
+        }
+        assert_eq!(route("play yt Blue", None, true).unwrap()["plan"]["private"], true);
     }
     #[test]
     fn private_followups_and_controls() {

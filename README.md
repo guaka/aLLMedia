@@ -18,8 +18,22 @@ You can also double-click **Start aLLMedia.command**. The executable keeps its o
 
 On Apple silicon, open **Settings…** (⌘,) and select **Download & Use**. You can switch back to keyword search, reuse an installed model or remove an inactive download. The app remembers your choice. All models use an 8,192-token window for text, including the instructions, recent context and reply. The app sends only short excerpts of the conversation and results to the model. Image and audio input are unsupported.
 
+The footer shows the selected model. Settings lists 16 models newest first. Downloads are optional. Larger files need additional memory for inference, and CPU-only generation may time out. Start with a smaller model for fast searches.
+
 | Model | Download | Source |
 |---|---:|---|
+| MiniCPM5 15B A2.5B | 9.12 GB | [OpenBMB](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF) |
+| Nemotron 3.5 Bolt E4B | 5.06 GB | [Unsloth](https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF) |
+| MiniCPM5 2B | 1.66 GB | [Mungert](https://huggingface.co/Mungert/MiniCPM5-2B-GGUF) |
+| MiniCPM5 1B | 848 MB | [Mungert](https://huggingface.co/Mungert/MiniCPM5-1B-GGUF) |
+| LFM 2.5 2.6B | 1.67 GB | [Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-2.6B-GGUF) |
+| LFM 2.5 8B A1B | 5.16 GB | [Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF) |
+| LFM 2.5 1.2B Instruct | 731 MB | [Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF) |
+| Gemma 4 E2B | 3.11 GB | [Unsloth](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF) |
+| Gemma 4 E4B | 4.98 GB | [Unsloth](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF) |
+| Qwen3.5 2B | 1.28 GB | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) |
+| Qwen3.5 4B | 2.74 GB | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) |
+| Qwen3.5 9B | 5.68 GB | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) |
 | Qwen3 0.6B | 397 MB | [Unsloth](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) |
 | LFM 2.5 350M | 229 MB | [Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF) |
 | Qwen3.5 0.8B | 533 MB | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) |
@@ -42,7 +56,9 @@ cargo run --locked --release -- book="$HOME/Books" movie="$HOME/Movies" music="$
 
 ## Privacy and storage
 
-The scanner uses filenames and extensions. It skips hidden entries and symlinks, goes up to 24 directory levels deep and limits a scan to 50,000 entries. The app shows up to 100 local matches. Open only folders you trust. Playback depends on your Mac’s codecs. Saved books, media and progress live under `~/Library/Application Support/aLLMedia/`. **New Chat** clears the conversation and stops playback. It leaves the library and progress intact.
+The scanner uses filenames and extensions. It skips hidden entries and symlinks, goes up to 24 directory levels deep and limits a scan to 50,000 entries. The app shows up to 100 local matches. Open only folders you trust. Playback depends on your Mac’s codecs. Saved books, media and progress live under `~/Library/Application Support/aLLMedia/`.
+
+Each chat has its own tab. Open **New Chat** with ⌘T or ⌘N, switch with ⌘[ or ⌘], and remove a chat with ⌘W. Quit with ⌘Q to restore open chats next time. Drafts, recent results and up to 30 turns per chat are stored locally in plain text in `chats-v1.json`. **Library → Clear Current Chat** clears one conversation. Playback continues across tabs.
 
 Title searches normally send the search term to online catalogs. The app uses IMDb with Wikipedia as a fallback, TVmaze, Open Library and music title metadata from Piped. A category narrows which providers are contacted. Linked results open in your default browser. JustWatch US lists viewing options. Music listings play only matching local tracks. No online audio or video is fetched.
 
