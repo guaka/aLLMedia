@@ -1,7 +1,5 @@
 # aLLMedia
 
-[NAS CLI and web interface](nas/README.md) · Serve read-only media folders on Linux or macOS.
-
 Feature requirements live in [OpenSpec](openspec/README.md). Contributors can use the [OpenSpec CLI](https://openspec.dev/) to propose and validate changes.
 
 **0.1.3 development build** · [Mac guide](MAC.md) · [Build and test](BUILD.md) · [Previous 0.1.2 release](https://github.com/guaka/aLLMedia/releases/tag/v0.1.2)
@@ -44,6 +42,10 @@ The footer shows the selected model. Settings lists 16 models newest first. Down
 | LFM3 1.7B | 982 MB | [Mungert](https://huggingface.co/Mungert/LFM3-1.7B-GGUF) |
 
 Model downloads come from Hugging Face and live in `~/Library/Application Support/aLLMedia/Models/`. A source build also fetches the pinned llama.cpp runtime from GitHub if missing. The packaged model stays in the app bundle.
+
+## Run on a NAS
+
+The [CLI and web interface](nas/README.md) serve read-only media folders on Linux or macOS.
 
 ## Try it
 
