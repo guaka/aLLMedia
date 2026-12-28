@@ -76,10 +76,15 @@
     _status.stringValue = !state ? @"Cannot read providers.json." : managed ? @"Configured by environment variables." :
         connected ? @"Saved" : @"Not connected";
     _status.textColor = NSColor.secondaryLabelColor;
+    if (!moduleEnabled(_name)) {
+        _status.stringValue = @"Off · Enable in Settings → Modules";
+        _disclosure.hidden = YES;
+        [self showDetails:NO];
+    }
 }
 
 - (void)verifyPlex:(BOOL)localOnly {
-    if (!_plex || !_url.length || !_primary.enabled) return;
+    if (!_plex || !_url.length || !_primary.enabled || !moduleEnabled(_name)) return;
     NSUInteger probe = ++_probe;
     _status.textColor = NSColor.secondaryLabelColor;
     _status.stringValue = localOnly ? @"Saved · Local only is on" : @"Checking connection…";

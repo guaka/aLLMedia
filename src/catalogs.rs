@@ -137,16 +137,21 @@ fn parse(source: &str, data: &Value) -> Option<Vec<Value>> {
     Some(items)
 }
 
-pub fn lookup(plan: &Plan, kind: &str) -> Option<Value> {
+pub fn lookup(plan: &Plan, kind: &str, options: &Value) -> Option<Value> {
     if plan.private || plan.plex_only || !plan.accepts(kind) || plan.term.is_empty() || plan.term.len() > 640 {
         return None;
     }
     let q = encode(&plan.term);
     let (source, url) = match kind {
         "movie" => {
-            if let Some(rows) = imdb::search(&plan.term).and_then(|v| parse("IMDb", &v)) {
-                if !rows.is_empty() { return Some(json!({"source":"IMDb","items":rows})); }
+            if options["skipIMDb"] != true {
+                if let Some(rows) = imdb::search(&plan.term).and_then(|v| parse("IMDb", &v)) {
+                    if !rows.is_empty() || options["skipWikipedia"] == true {
+                        return Some(json!({"source":"IMDb","items":rows}));
+                    }
+                }
             }
+            if options["skipWikipedia"] == true { return None; }
             ("Wikipedia", format!("https://en.wikipedia.org/w/rest.php/v1/search/page?q={q}%20film&limit=12"))
         }
         "series" => ("TVmaze",format!("https://api.tvmaze.com/search/shows?q={q}")),
@@ -224,6 +229,6 @@ mod tests {
         ]})).unwrap();
         assert_eq!(music.len(),1);
         assert!(music[0].get("url").is_none());
-        assert!(lookup(&Plan::parse("local: music Dune",None),"music").is_none());
+        assert!(lookup(&Plan::parse("local: music Dune",None),"music",&Value::Null).is_none());
     }
 }

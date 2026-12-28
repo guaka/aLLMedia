@@ -168,13 +168,9 @@ static void checkTransfers(void) {
     NSProgressIndicator *bar = [app valueForKey:@"torrentBar"];
     NSButton *stop = [app valueForKey:@"torrentStop"];
     assert(bar.window == [app valueForKey:@"window"] && !stop.enabled && ![app valueForKey:@"settings"]);
-    NSButton *toggle = [NSButton new];
-    toggle.state = NSControlStateValueOff;
-    [app toggleArchive:toggle];
-    assert(skipArchive);
-    toggle.state = NSControlStateValueOn;
-    [app toggleArchive:toggle];
-    assert(!skipArchive);
+    [TestDefaults.standardUserDefaults setBool:YES forKey:@"SkipArchive"];
+    assert(!moduleEnabled(@"Internet Archive"));
+    [TestDefaults.standardUserDefaults setBool:NO forKey:@"SkipArchive"];
     [app chooseTorrent:nil];
     assert([lastPanel.prompt isEqual:@"Review Torrent"]);
     [app archiveTorrent:[app button:@"Preview" action:NULL data:@"unlicensed"]];
@@ -252,6 +248,10 @@ static void checkConnections(void) {
     [app setValue:status forKey:@"status"];
     NSMutableDictionary *item = [@{@"title":@"Blue",@"track":@"empty",
         @"source":@"Music Assistant",@"version":@0} mutableCopy];
+    [TestDefaults.standardUserDefaults setBool:YES forKey:moduleKey(@"Music Assistant")];
+    [app play:item];
+    assert([status.stringValue containsString:@"Music Assistant is off"]);
+    [TestDefaults.standardUserDefaults setBool:NO forKey:moduleKey(@"Music Assistant")];
     [app play:item];
     awaitResult(^BOOL{ return [status.stringValue containsString:@"Search again"]; });
     item[@"version"] = @1;
@@ -312,6 +312,12 @@ static void checkSearchPrivacy(void) {
     [[restored valueForKey:@"settingsTabs"] selectTabViewItemWithIdentifier:@"Search"];
     [option performClick:nil];
     [[restored valueForKey:@"settings"] close];
+    [TestDefaults.standardUserDefaults setBool:YES forKey:moduleKey(@"Plex")];
+    editor.stringValue = @"Blue plex";
+    [editor sendAction:editor.action to:editor.target];
+    awaitResult(^BOOL{ return [tab.turns.lastObject[@"answer"] containsString:@"Plex is off"]; });
+    assert(!tab.remote.count && ![tab.turns.lastObject[@"groups"] count]);
+    [TestDefaults.standardUserDefaults setBool:NO forKey:moduleKey(@"Plex")];
     editor.stringValue = @"Missing plex";
     [editor sendAction:editor.action to:editor.target];
     awaitResult(^BOOL{ return [tab.turns.lastObject[@"answer"] containsString:@"Connect your server"]; });
@@ -456,6 +462,10 @@ static void checkWorkflow(void) {
     awaitResult(^BOOL{ return tab.remote.count == 2; });
     assert([tab.turns.lastObject[@"answer"] containsString:@"2 tracks"]);
     assert(table.numberOfRows == 3);
+    [TestDefaults.standardUserDefaults setBool:YES forKey:moduleKey(@"Plex")];
+    send(@"play the second one");
+    assert([tab.turns.lastObject[@"answer"] containsString:@"Plex is off"]);
+    [TestDefaults.standardUserDefaults setBool:NO forKey:moduleKey(@"Plex")];
     send(@"play the second one");
     assert([app.selections.lastObject isEqual:@"2"]);
     send(@"aphex twin");

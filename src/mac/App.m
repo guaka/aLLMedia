@@ -88,6 +88,7 @@ static NSView *spacer(void) {
 #import "Chats.h"
 #import "ResultRow.h"
 #import "SearchReply.h"
+#import "Modules.h"
 #import "Connections.h"
 @interface AMApp : NSObject <NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTabViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @end
@@ -492,26 +493,33 @@ static NSView *spacer(void) {
 
 #include "Torrents.h"
 
+- (void)toggleModule:(NSSwitch *)sender {
+    NSString *name = sender.identifier;
+    [moduleDefaults() setBool:sender.state != NSControlStateValueOn forKey:moduleKey(name)];
+    if ([name isEqual:@"Plex"]) [_plexConnection refresh];
+    if ([name isEqual:@"Music Assistant"]) [_assistantConnection refresh];
+}
+
 - (void)setupSettingsTabs {
     _settingsTabs = [[NSTabView alloc] initWithFrame:_settings.contentView.bounds];
     _settingsTabs.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [_settings.contentView addSubview:_settingsTabs];
     _plexConnection = [[AMConnection alloc] initWithName:@"Plex"];
     _assistantConnection = [[AMConnection alloc] initWithName:@"Music Assistant"];
-    for (NSString *name in @[@"Models", @"Search", @"Plex", @"Music Assistant"]) {
+    for (NSString *name in @[@"Models", @"Search", @"Modules", @"Plex", @"Music Assistant"]) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
         item.label = name;
         item.view = [[NSView alloc] initWithFrame:_settingsTabs.contentRect];
         [_settingsTabs addTabViewItem:item];
         if ([name isEqual:@"Models"]) continue;
+        if ([name isEqual:@"Modules"]) {
+            setupModules(item.view,self);
+            continue;
+        }
         if ([name isEqual:@"Search"]) {
             NSTextField *detail = [NSTextField wrappingLabelWithString:
                 @"Search only files on this Mac in every chat. New searches skip online catalogs, Plex and Music Assistant."];
-            NSButton *archive = [NSButton checkboxWithTitle:@"Include Internet Archive in online searches"
-                target:self action:@selector(toggleArchive:)];
-            archive.state = ![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"];
-            NSStackView *page = stack(@[[self localOnlyButton],detail,archive],YES,8);
-            [page setCustomSpacing:20 afterView:detail];
+            NSStackView *page = stack(@[[self localOnlyButton],detail],YES,8);
             [item.view addSubview:page];
             [NSLayoutConstraint activateConstraints:@[
                 [page.topAnchor constraintEqualToAnchor:item.view.topAnchor constant:24],
@@ -889,6 +897,7 @@ static NSView *spacer(void) {
             turn[@"note"] = @"Plex";
             if ([plan[@"private"] boolValue] || self->_private.state == NSControlStateValueOn)
                 turn[@"answer"] = @"I didn’t contact Plex. To search there, turn off Local only in Settings → Search and ask again without “local:”.";
+            else if (!moduleEnabled(@"Plex")) turn[@"answer"] = @"Plex is off. Turn it on in Settings → Modules to search there.";
             else if (!r) turn[@"answer"] = @"I couldn’t check your Plex connection.";
             else if (![r[@"providers"] containsObject:@"Plex"])
                 turn[@"answer"] = @"Connect your server in Settings → Plex, then ask me again.";
@@ -919,13 +928,14 @@ static NSView *spacer(void) {
     NSArray *providers = turn[@"providers"] ?: @[];
     BOOL plex = [plan[@"plex_only"] boolValue];
     if (plex) {
-        if (![providers containsObject:@"Plex"]) return;
+        if (!moduleEnabled(@"Plex") || ![providers containsObject:@"Plex"]) return;
         providers = @[@"Plex"];
         kinds = @[];
         [turn removeObjectForKey:@"note"];
-    } else if (![NSUserDefaults.standardUserDefaults boolForKey:@"SkipArchive"])
+    } else if (moduleEnabled(@"Internet Archive"))
         kinds = [kinds arrayByAddingObject:@"Internet Archive"];
     for (NSString *k in [providers arrayByAddingObjectsFromArray:kinds]) {
+        if (!lookupEnabled(k)) continue;
         NSMutableDictionary *group = [@{@"text":[NSString stringWithFormat:@"Searching %@…",k]} mutableCopy];
         [groups addObject:group];
         NSDictionary *data = [k isEqual:@"Internet Archive"] ? @{@"action":@"archiveSearch",@"plan":plan} :
@@ -933,8 +943,21 @@ static NSView *spacer(void) {
             @{@"action":@"providerSearch", @"provider":k, @"plan":plan} :
             @{@"action":@"catalog", @"kind":k, @"plan":plan, @"local":tab.matches ?: @[]};
         [tab.lookups addOperationWithBlock:^{
-            NSDictionary *r = AMCall(data);
+            NSMutableDictionary *query = [data mutableCopy];
+            if ([k isEqual:@"movie"]) {
+                query[@"skipIMDb"] = @(!moduleEnabled(@"IMDb"));
+                query[@"skipWikipedia"] = @(!moduleEnabled(@"Wikipedia"));
+            }
+            NSDictionary *r = lookupEnabled(k) ? AMCall(query) : nil;
             [NSOperationQueue.mainQueue addOperationWithBlock:^{
+                if (!lookupEnabled(k) || (r[@"source"] && !moduleEnabled(r[@"source"]))) {
+                    [groups removeObjectIdenticalTo:group];
+                    if (plex) turn[@"answer"] = @"Plex is off. Turn it on in Settings → Modules to search there.";
+                    else if (groups.count) turn[@"answer"] = searchReply(turn,NO);
+                    else if (![turn[@"items"] count]) turn[@"answer"] = @"No more sources are enabled for this search.";
+                    if (self->_tab == tab) [self render];
+                    return;
+                }
                 NSArray *items = r[@"items"] ?: @[];
                 group[@"text"] = r ? [NSString stringWithFormat:@"%@ · %lu results",r[@"source"],(unsigned long)items.count]
                     : [NSString stringWithFormat:@"%@ lookup unavailable",k.capitalizedString];
@@ -947,6 +970,8 @@ static NSView *spacer(void) {
             }];
         }];
     }
+    if (!groups.count && ![turn[@"items"] count])
+        turn[@"answer"] = @"I didn’t find a match on this Mac. You can enable more sources in Settings → Modules.";
     if (_tab == tab) [self render];
 }
 
@@ -1173,12 +1198,17 @@ static NSView *spacer(void) {
 - (void)playRow:(AMButton *)sender { [self play:sender.payload]; }
 
 - (void)playConnected:(NSDictionary *)item target:(NSDictionary *)target ticket:(NSUInteger)ticket {
+    if (!moduleEnabled(item[@"source"])) {
+        _status.stringValue = [NSString stringWithFormat:@"%@ is off. Enable it in Settings → Modules.",item[@"source"]];
+        return;
+    }
     _status.stringValue = [NSString stringWithFormat:@"Connecting to %@…",item[@"source"]];
     NSMutableDictionary *data = [@{@"action":@"providerPlay", @"provider":item[@"source"],
                                    @"track":item[@"track"],@"version":item[@"version"]} mutableCopy];
     data[@"target"] = target[@"id"];
     request(data, ^(NSDictionary *r){
         if (ticket != self->_selection) return;
+        if (!moduleEnabled(item[@"source"])) { self->_status.stringValue = @""; return; }
         self->_status.stringValue = @"";
         if (r[@"stale"]) {
             self->_status.stringValue = @"Music services changed. Search again to refresh these tracks.";
@@ -1286,6 +1316,8 @@ static NSView *spacer(void) {
         if (index == -1) index = tracks.count;
         if (index < 1 || index > (NSInteger)tracks.count) return @"Choose a track number from the results.";
         NSDictionary *item = tracks[index-1];
+        if (!moduleEnabled(item[@"source"]))
+            return [NSString stringWithFormat:@"%@ is off. Enable it in Settings → Modules.",item[@"source"]];
         [self play:item];
         return [NSString stringWithFormat:@"I’ll play “%@” from %@.",item[@"title"],item[@"source"]];
     }

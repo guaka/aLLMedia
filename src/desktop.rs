@@ -177,7 +177,7 @@ impl Desktop {
             }
             "catalog" => {
                 let kind = data["kind"].as_str()?;
-                let mut group = catalogs::lookup(&plan()?,kind)?;
+                let mut group = catalogs::lookup(&plan()?,kind,data)?;
                 for item in group["items"].as_array_mut()? {
                     if kind == "music" {
                         if let Some(track) = matching_track(data["local"].as_array()?,item["title"].as_str()?) {
