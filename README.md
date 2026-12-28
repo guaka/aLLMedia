@@ -18,6 +18,8 @@ You can also double-click **Start aLLMedia.command**. The executable keeps its o
 
 ### Local models
 
+The Mac app starts with keyword search while it verifies the selected model in the background. The footer shows the model name once verification succeeds. If verification fails, keyword search stays available.
+
 On Apple silicon, open **Settings…** (⌘,) and select **Download & Use**. You can switch back to keyword search, reuse an installed model or remove an inactive download. The app remembers your choice. All models use an 8,192-token window for text, including the instructions, recent context and reply. The app sends only short excerpts of the conversation and results to the model. Image and audio input are unsupported.
 
 The footer shows the selected model. Settings lists 16 models newest first. Downloads are optional. Larger files need additional memory for inference, and CPU-only generation may time out. Start with a smaller model for fast searches.

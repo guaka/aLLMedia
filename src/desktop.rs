@@ -116,7 +116,7 @@ impl Desktop {
         let cap = || data["media"].as_str();
         match data["action"].as_str()? {
             "modelProgress" => Library::model_progress(data["id"].as_str()?),
-            action @ ("model"|"useModel"|"downloadModel"|"removeModel") =>
+            action @ ("restoreModel"|"model"|"useModel"|"downloadModel"|"removeModel") =>
                 Some(Library::models(&self.library,action,data["id"].as_str().unwrap_or_default())),
             "start" | "add" => {
                 let mut added = 0;
