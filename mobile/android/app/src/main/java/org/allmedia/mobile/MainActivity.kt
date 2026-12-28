@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Library", style = MaterialTheme.typography.headlineLarge)
+                    Assistant()
                     Button(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import") }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

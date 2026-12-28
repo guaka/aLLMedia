@@ -11,7 +11,7 @@ for abi in arm64-v8a x86_64; do
     esac
     key=$(echo "$target" | tr 'a-z-' 'A-Z_')
     env "CARGO_TARGET_${key}_LINKER=$bin/${target}26-clang" \
-        cargo build --locked --release --manifest-path ../core/Cargo.toml --target "$target"
+        cargo build --locked --release --manifest-path ../core/Cargo.toml --target "$target" ${AM_KOKORO:+--features=kokoro} ${AM_ASSISTANT:+--features=assistant}
     mkdir -p "app/src/main/jniLibs/$abi"
     cp "../core/target/$target/release/liballmedia.so" "app/src/main/jniLibs/$abi/"
 done
