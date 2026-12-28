@@ -301,10 +301,18 @@ impl Library {
     }
     #[cfg(unix)]
     pub fn epub(&self, cap: &str) -> Option<Vec<u8>> {
+        self.book_bytes(cap, ".epub")
+    }
+    #[cfg(unix)]
+    pub fn pdf(&self, cap: &str) -> Option<Vec<u8>> {
+        self.book_bytes(cap, ".pdf").filter(|data| data.starts_with(b"%PDF-"))
+    }
+    #[cfg(unix)]
+    fn book_bytes(&self, cap: &str, suffix: &str) -> Option<Vec<u8>> {
         use std::io::Read;
         let (path, file, size) = self.source(cap)?;
         const LIMIT: u64 = 32 * 1024 * 1024;
-        if !path.to_ascii_lowercase().ends_with(".epub") || size > LIMIT { return None; }
+        if !path.to_ascii_lowercase().ends_with(suffix) || size > LIMIT { return None; }
         let mut bytes = vec![];
         file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() as u64 == size).then_some(bytes)

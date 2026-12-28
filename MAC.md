@@ -37,4 +37,8 @@ Choose **Play** or **Watch**, or type “play the second one”, “pause”, �
 2. Choose **Read EPUB**. You can also drop your own EPUB into the window and read it directly.
 3. Use **Prev**, **Next** or the chapter list to move around. Adjust the text size with **A−** and **A+**, or choose Paper, Sepia or Night. Close the reader window to return to the conversation.
 
-The reader remembers the chapter, scroll position and display preferences on this device. Drop the same local EPUB again in a later session to resume. The reader supports unencrypted text EPUBs up to 32 MiB, with additional limits on expanded content. It displays text and headings, omits illustrations and publisher layouts, and does not run book scripts. PDFs can appear in the library but have no built-in reader.
+The reader remembers the chapter, scroll position and display preferences on this device. Drop the same local EPUB again in a later session to resume. The reader supports unencrypted text EPUBs up to 32 MiB, with additional limits on expanded content. It displays text and headings, omits illustrations and publisher layouts, and does not run book scripts.
+
+## Read a PDF
+
+Drop an unlocked PDF up to 32 MiB into aLLMedia and choose **Read PDF**. Use **Prev** and **Next**, or enter a page number and press Return. Use **−** and **+** to zoom and **Fit** to show the whole page. Close the window or quit the app to save the current page locally. Reopening the same file resumes there.

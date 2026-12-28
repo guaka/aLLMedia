@@ -4,7 +4,7 @@
 // Reader extraction is independent of the window, Rust bridge and saved state.
 char *am_call(const char *request) { abort(); }
 void am_release(char *reply) { abort(); }
-void am_read(const char *identifier, bool downloaded,
+void am_read(const char *identifier, bool downloaded, bool pdf,
              void (*consume)(const uint8_t *, size_t, const char *, void *), void *context) { abort(); }
 
 int main(int argc, char **argv) {

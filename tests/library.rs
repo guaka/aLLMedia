@@ -106,18 +106,23 @@ fn playback_and_copy_recheck_the_header_and_file_identity() {
 }
 
 #[test]
-fn reader_only_opens_epubs_and_rechecks_size_after_indexing() {
+fn reader_checks_format_and_rechecks_size_after_indexing() {
     let folder = Folder::new();
     let bytes: &[u8] = b"PK\x03\x04book data";
     let epub = folder.write("Novel.EPUB", bytes);
     let pdf = folder.write("Other.pdf", bytes);
     let mut library = Library::load(vec![]).unwrap();
-    library.add_paths(&[epub.clone(), pdf], "book").unwrap();
+    library.add_paths(&[epub.clone(), pdf.clone()], "book").unwrap();
     let novels = items(&library, "book", "Novel");
     let other = items(&library, "book", "Other");
     let id = novels[0]["media"].as_str().unwrap();
     assert_eq!(library.epub(id).unwrap(), bytes);
-    assert!(library.epub(other[0]["media"].as_str().unwrap()).is_none());
+    let pdf_id = other[0]["media"].as_str().unwrap();
+    assert!(library.epub(pdf_id).is_none());
+    assert!(library.pdf(id).is_none());
+    assert!(library.pdf(pdf_id).is_none());
+    fs::write(pdf, b"%PDF-1.7").unwrap();
+    assert_eq!(library.pdf(pdf_id).unwrap(), b"%PDF-1.7");
 
     fs::File::options()
         .write(true)
