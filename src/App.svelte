@@ -649,9 +649,8 @@
     <span class="mark" aria-hidden="true">◩</span><span>
       a<span class="accent">LLM</span>edia
     </span>
-  </strong><small>
-    {picked.length ? picked.length + " added" : "Media assistant"}
-  </small>
+  </strong>
+  {#if picked.length}<small>{picked.length} added</small>{/if}
   <button class="more" onclick={reset}>New chat</button>
 </header>
 {#snippet mediaResult(local)}
@@ -1184,13 +1183,12 @@
       sans-serif;
   }
   :global(main) {
-    max-width: 900px;
-    margin: auto;
-    padding: 0 5%;
+    width: 100%;
+    padding: 0 clamp(12px, 2vw, 32px);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    box-sizing: content-box;
+    box-sizing: border-box;
   }
   header,
   .options,
