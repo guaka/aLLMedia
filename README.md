@@ -20,8 +20,9 @@ aLLMedia is a native Mac app for books, films, TV series and music. Rust handles
 | YouTube via Piped | Music title metadata only | Unavailable |
 | Book discovery | Open Library and eligible Project Gutenberg EPUB downloads | Unavailable |
 | Film and TV discovery | IMDb, Wikipedia fallback, TVmaze and JustWatch links | Unavailable |
+| Internet Archive and BitTorrent | Search, download and optional sharing | Unavailable |
 
-These are compiled into the apps. [Optional plugins](plugins/README.md) add offline Kokoro EPUB speech and a phone assistant. There is no runtime code installer or BitTorrent client.
+[Optional plugins](plugins/README.md) add offline Kokoro EPUB speech and a phone assistant. These features are enabled at build time.
 
 ## Run on macOS
 
