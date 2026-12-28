@@ -37,7 +37,8 @@ static void checkResultRows(void) {
     [app setValue:[@[match] mutableCopy] forKey:@"rows"];
     NSStackView *matched = (NSStackView *)[app tableView:table viewForTableColumn:nil row:0];
     AMButton *play = (AMButton *)matched.arrangedSubviews.lastObject;
-    assert([play.title isEqual:@"Play"] && play.action == @selector(playRow:));
+    assert(!play.title.length && play.action == @selector(playRow:) && play.image && play.imagePosition == NSImageOnly);
+    assert([play.toolTip isEqual:@"Play “Blue”"] && [play.accessibilityLabel isEqual:play.toolTip]);
     assert([play.payload isEqual:track]);
     [matched setFrameSize:NSMakeSize(640,58)];
     [matched layoutSubtreeIfNeeded];
