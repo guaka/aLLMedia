@@ -66,8 +66,10 @@ jobs:
           rustup target add aarch64-linux-android x86_64-linux-android
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           image='system-images;android-35;default;x86_64'
-          sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.2.12479018' emulator "$image"
-          echo no | avdmanager create avd -n allmedia -k "$image" -d pixel_6
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.2.12479018' emulator "$image"
+          echo no | "$tools/avdmanager" create avd -n allmedia -k "$image" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Assemble and test
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
