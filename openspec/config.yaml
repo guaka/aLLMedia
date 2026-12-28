@@ -1,0 +1,11 @@
+schema: spec-driven
+
+context: |
+  aLLMedia is a native macOS media library. Rust owns search, storage and local
+  inference. AppKit and AVKit provide the interface, reader and playback.
+  Follow AGENTS.md for worktrees and draft pull requests. Preserve Local only
+  search semantics and identify new network requests or persisted data.
+rules:
+  tasks:
+    - Include offline regression tests and run sh scripts/ci.sh for code changes.
+    - Include macOS checks for AppKit changes.
