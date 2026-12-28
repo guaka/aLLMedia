@@ -1,4 +1,7 @@
 #import "Native.h"
+#ifdef AM_KOKORO
+#import "Narrator.h"
+#endif
 
 // The macOS SDK exports libarchive without its C header. Read only ZIP
 // entries, directly from memory. Nothing is extracted to the filesystem.
@@ -133,6 +136,11 @@ static void consume(const uint8_t *bytes, size_t length, const char *key, void *
 }
 
 @implementation AMReader {
+#ifdef AM_KOKORO
+    AMNarrator *_narrator;
+    NSPopUpButton *_voice;
+    NSButton *_speak, *_pause;
+#endif
     NSString *_key;
     NSArray *_chapters;
     NSTextView *_text;
@@ -181,6 +189,39 @@ static void consume(const uint8_t *bytes, size_t length, const char *key, void *
     NSButton *larger = [NSButton buttonWithTitle:@"A+" target:self action:@selector(change:)];
     smaller.tag = -2; larger.tag = 2;
     NSStackView *bar = [NSStackView stackViewWithViews:@[_back,_jump,_next,smaller,larger,_theme]];
+#ifdef AM_KOKORO
+    _narrator = [AMNarrator new];
+    _voice = [NSPopUpButton new];
+    [_voice addItemsWithTitles:_narrator.voices];
+    _speak = [NSButton buttonWithTitle:@"Read aloud" target:self action:@selector(narrate:)];
+    _pause = [NSButton buttonWithTitle:@"Pause" target:self action:@selector(narrate:)];
+    _pause.enabled = NO;
+    NSStackView *speech = [NSStackView stackViewWithViews:@[_voice,_speak,_pause]];
+    if (!_voice.numberOfItems) {
+        [_voice addItemWithTitle:@"Kokoro · Install multi.amvoice first"];
+        _speak.enabled = NO;
+    }
+    bar = [NSStackView stackViewWithViews:@[bar,speech]];
+    bar.orientation = NSUserInterfaceLayoutOrientationVertical;
+    __weak AMReader *weak = self;
+    _narrator.changed = ^(NSInteger line, NSString *message) {
+        AMReader *reader = weak;
+        if (!reader) return;
+        reader->_pause.enabled = line >= 0;
+        reader->_voice.enabled = line < 0;
+        reader->_speak.title = line < 0 ? @"Read aloud" : @"Stop";
+        if (line < 0) reader->_pause.title = @"Pause";
+        reader.window.subtitle = message;
+        if (line >= 0) {
+            NSArray *blocks = reader->_chapters[reader->_index][@"blocks"];
+            NSUInteger start = 0;
+            for (NSInteger i = 0; i < line; ++i) start += [blocks[i][@"text"] length] + 1;
+            NSRange range = NSMakeRange(start, [blocks[line][@"text"] length]);
+            [reader->_text setSelectedRange:range];
+            [reader->_text scrollRangeToVisible:range];
+        }
+    };
+#endif
     NSScrollView *scroll = [NSTextView scrollableTextView];
     _text = scroll.documentView;
     _text.editable = NO;
@@ -236,7 +277,25 @@ static void consume(const uint8_t *bytes, size_t length, const char *key, void *
     [_text scrollPoint:NSMakePoint(0,fraction*fmax(0,_text.bounds.size.height-_text.visibleRect.size.height))];
     _ready = YES;
 }
+#ifdef AM_KOKORO
+- (void)narrate:(id)sender {
+    if (sender == _pause) {
+        if ([_pause.title isEqual:@"Pause"]) { [_narrator pause]; _pause.title = @"Resume"; }
+        else { [_narrator resume]; _pause.title = @"Pause"; }
+    } else if (_pause.enabled) [_narrator stop];
+    else {
+        NSArray *lines = [_chapters[_index][@"blocks"] valueForKey:@"text"];
+        NSUInteger start = 0, index = 0;
+        while (index+1 < lines.count && start+[lines[index] length] < _text.selectedRange.location)
+            start += [lines[index++] length]+1;
+        [_narrator start:lines index:index voice:_voice.indexOfSelectedItem speed:1];
+    }
+}
+#endif
 - (void)change:(id)sender {
+#ifdef AM_KOKORO
+    [_narrator stop];
+#endif
     double offset = self.fraction;
     if (sender == _back) { _index--; offset=0; }
     else if (sender == _next) { _index++; offset=0; }
@@ -257,6 +316,9 @@ static void consume(const uint8_t *bytes, size_t length, const char *key, void *
         self.window.subtitle = @"Could not save reading progress";
 }
 - (void)windowWillClose:(NSNotification *)note {
+#ifdef AM_KOKORO
+    [_narrator stop];
+#endif
     [self remember]; _ready = NO;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
 }

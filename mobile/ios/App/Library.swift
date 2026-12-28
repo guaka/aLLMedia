@@ -13,6 +13,7 @@ private struct LibraryView: View {
     @State private var category = ""
     @State private var query = ""
     @State private var picking = false
+    @State private var helping = false
     @State private var busy = false
     @State private var errorText: String?
 
@@ -71,7 +72,11 @@ private struct LibraryView: View {
             }
             .navigationTitle("Library")
             .searchable(text: $query)
-            .toolbar { Button("Import", systemImage: "plus") { picking = true }.disabled(busy) }
+            .toolbar {
+                Button("Help") { helping = true }
+                Button("Import", systemImage: "plus") { picking = true }.disabled(busy)
+            }
+            .sheet(isPresented: $helping) { Assistant() }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.data],
                           allowsMultipleSelection: true) { result in
                 switch result {

@@ -22,6 +22,8 @@ aLLMedia is a native Mac app for books, films, TV series and music. Rust handles
 | Film and TV discovery | IMDb, Wikipedia fallback, TVmaze and JustWatch links | Unavailable |
 | Internet Archive and BitTorrent | Search, download and optional sharing | Unavailable |
 
+[Optional plugins](plugins/README.md) add offline Kokoro EPUB speech and a phone assistant. These features are enabled at build time.
+
 ## Run on macOS
 
 Open the packaged **aLLMedia.app** or build from a trusted checkout with the Xcode Command Line Tools and Rust 1.91+.
