@@ -1,0 +1,50 @@
+name: aLLMedia
+targets:
+  aLLMedia:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.allmedia.mobile
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Core.h
+        OTHER_LDFLAGS: "$(inherited) -lallmedia"
+        LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: "$(SRCROOT)/../core/target/aarch64-apple-ios/release"
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: "$(SRCROOT)/../core/target/aarch64-apple-ios-sim/release"
+        ARCHS: arm64
+    info:
+      path: build/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  LibraryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests
+      - path: ../build/fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: aLLMedia
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.allmedia.mobile.uitests
+        TEST_TARGET_NAME: aLLMedia
+schemes:
+  aLLMedia:
+    build:
+      targets:
+        aLLMedia: all
+    test:
+      targets: [LibraryUITests]
