@@ -1,6 +1,9 @@
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import {
+  launchBrowser,
+  messageSender,
+  silentWav,
+  startServer,
+} from "./check-utils.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,9 +11,7 @@ import assert from "node:assert/strict";
 const home = await mkdtemp(join(tmpdir(), "media-saved-"));
 let browser, server;
 try {
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM || "/usr/local/bin/chromium",
-  });
+  browser = await launchBrowser();
   const page = await browser.newPage();
   page.setDefaultTimeout(7500);
   const errors = [];
@@ -36,42 +37,14 @@ try {
     });
   });
   const launch = async () => {
-    server = spawn("target/release/media-finder", [], {
-      env: { ...process.env, HOME: home, MEDIA_FINDER_KEYWORDS_ONLY: "1" },
-    });
-    const link = String((await once(server.stdout, "data"))[0])
-      .trim()
-      .split(" ")
-      .pop();
-    await page.goto(link);
+    server = await startServer({ home });
+    await page.goto(server.link);
     await page.getByText("New chat").waitFor();
   };
   await launch();
-  await page.evaluate(async () => {
+  await page.evaluate(async (audio) => {
     const dt = new DataTransfer();
-    const wav = new ArrayBuffer(160044);
-    const view = new DataView(wav);
-    function str(offset, s) {
-      new Uint8Array(wav, offset, s.length).set(new TextEncoder().encode(s));
-    }
-    str(0, "RIFF");
-    str(8, "WAVEfmt ");
-    str(36, "data");
-    for (const [offset, n] of [
-      [4, 160036],
-      [16, 16],
-      [24, 8000],
-      [28, 16000],
-      [40, 160000],
-    ])
-      view.setUint32(offset, n, true);
-    for (const [offset, n] of [
-      [20, 1],
-      [22, 1],
-      [32, 2],
-      [34, 16],
-    ])
-      view.setUint16(offset, n, true);
+    const wav = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
     dt.items.add(new File([wav], "Silence.wav", { type: "audio/wav" }));
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
@@ -94,14 +67,13 @@ try {
     window.dispatchEvent(
       new DragEvent("drop", { dataTransfer: dt, cancelable: true }),
     );
-  });
+  }, silentWav(10).toString("base64"));
   const row = (name) =>
     page.locator("article").filter({ hasText: name }).first();
   await row("Test clip.webm").getByText("Save to aLLMedia").click();
   await page.getByText("Test clip.webm saved to aLLMedia.").waitFor();
-  const input = page.getByLabel("Search library");
-  await input.fill("music Silence");
-  await input.press("Enter");
+  const send = messageSender(page);
+  await send("music Silence");
   const track = page.locator(".track-result");
   await track.getByRole("button", { name: "Play Silence" }).click();
   await page.waitForFunction(

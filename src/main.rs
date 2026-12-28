@@ -4,6 +4,7 @@ mod youtube;
 #[cfg(all(target_os = "macos", feature = "mac-app"))]
 mod mac;
 mod saved;
+mod storage;
 use media_finder::Library;
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
