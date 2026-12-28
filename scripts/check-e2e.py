@@ -45,6 +45,9 @@ def exercise(binary, home):
             assert history["selected"] == 1 and history["tabs"][1]["draft"] == "Unsent 🎵"
             saved, = (support / "Media/music").glob("*/Aurora.wav")
             assert saved.read_bytes() == source.read_bytes()
+            downloads = support / "Torrents/Media-fixture"
+            downloads.mkdir(parents=True)
+            (downloads / "Sunset.wav").write_bytes(source.read_bytes())
             source.unlink()
         else:
             assert history["selected"] == 0
