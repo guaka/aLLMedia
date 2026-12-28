@@ -4,7 +4,8 @@
   "scripts": {
     "build": "vite build",
     "start": "npm run build && cargo run --release --",
-    "test": "npm run build && cargo test"
+    "test": "npm run build && cargo test",
+    "ci": "sh scripts/ci.sh"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
