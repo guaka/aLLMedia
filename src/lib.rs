@@ -1,5 +1,5 @@
-pub use inference::setup_if_missing;
 mod inference;
+pub mod conversation;
 use inference::{words, Kind, Search};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -7,8 +7,6 @@ use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::{fs, path::Path};
-
-const EXAMPLES: &str = include_str!("examples.txt");
 
 pub fn valid_media_name(kind: &str, name: &str) -> bool {
     if name.len() > 255
@@ -74,103 +72,76 @@ fn media_mime(data: &[u8; 12]) -> Option<&'static str> {
 }
 fn catalog() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT);CREATE TABLE playable(id INTEGER PRIMARY KEY,path TEXT,dev INTEGER,ino INTEGER,cap TEXT UNIQUE);CREATE TABLE saved(id INTEGER PRIMARY KEY, uid TEXT UNIQUE)")
+    db.execute_batch("CREATE TABLE media(kind TEXT,title TEXT,detail TEXT);CREATE TABLE playable(id INTEGER PRIMARY KEY,path TEXT,dev INTEGER,ino INTEGER,cap TEXT UNIQUE);CREATE INDEX source ON playable(path);CREATE TABLE saved(id INTEGER PRIMARY KEY, uid TEXT UNIQUE)")
         .unwrap();
     db
 }
-fn scan(
-    db: &Connection,
-    dir: &Path,
-    kind: &str,
-    depth: u8,
-    budget: &mut usize,
-) -> std::io::Result<()> {
-    if depth == 0 {
+fn episode(path: &Path) -> bool {
+    let path = path.to_string_lossy().to_ascii_lowercase();
+    let digits = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    path.match_indices('s').any(|(i, _)| {
+        let rest = &path[i+1..];
+        if let Some(number) = rest.strip_prefix("eason") {
+            return digits(number.trim_start_matches([' ', '-', '_']));
+        }
+        digits(rest) && rest.trim_start_matches(|c: char| c.is_ascii_digit())
+            .strip_prefix('e').is_some_and(digits)
+    })
+}
+
+fn scan(db: &Connection, path: &Path, filter: &str, depth: u8, budget: &mut usize) -> std::io::Result<()> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return Ok(()) };
+    if name.starts_with('.') || name.chars().any(|c| {
+        c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+    }) {
         return Ok(());
     }
-    for entry in fs::read_dir(dir)? {
-        if *budget == 0 {
-            return Err(std::io::Error::other(
-                "Library limit of 50,000 entries reached",
-            ));
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() && depth > 0 {
+        for entry in fs::read_dir(path)? {
+            *budget = budget.checked_sub(1).ok_or_else(|| std::io::Error::other(
+                "Library limit of 50,000 entries reached"))?;
+            scan(db, &entry?.path(), filter, depth - 1, budget)?;
         }
-        *budget -= 1;
-        let entry = entry?;
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.')
-            || name.chars().any(|c| {
-                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-            })
-        {
-            continue;
-        }
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            scan(db, &path, kind, depth - 1, budget)?;
-            continue;
-        }
-        if !ty.is_file() {
-            continue;
-        }
-        let ext = path
-            .extension()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        let allowed = match kind {
-            "book" => &["epub", "pdf"][..],
-            "music" => &["flac", "mp3", "ogg", "wav", "m4a"],
-            "movie" | "series" => &["mp4", "mkv", "webm", "m4v"],
-            _ => &[],
-        };
-        if allowed.contains(&ext.as_str()) {
-            let title = path
-                .file_stem()
-                .unwrap()
-                .to_string_lossy()
-                .replace(['_', '.'], " ");
-            let title = if kind == "music" {
-                let folder = dir.file_name().unwrap_or_default().to_string_lossy();
-                let artist = if depth < 23 {
-                    dir.parent()
-                        .and_then(Path::file_name)
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string()
-                } else {
-                    String::new()
-                };
-                format!("{artist} {folder} · {title}").trim().to_string()
-            } else {
-                title
-            };
-            db.execute(
-                "INSERT INTO media VALUES (?,?,?)",
-                params![kind, title, ext.to_uppercase()],
-            )
-            .unwrap();
-            #[cfg(unix)]
-            if matches!(kind, "music" | "movie" | "series") {
-                let meta = entry.metadata()?;
-                let mut key = [0u8; 24];
-                getrandom::getrandom(&mut key).map_err(std::io::Error::other)?;
-                let cap: String = key.iter().map(|b| format!("{b:02x}")).collect();
-                if let Some(file) = path.to_str() {
-                    db.execute(
-                        "INSERT INTO playable VALUES(?,?,?,?,?)",
-                        params![
-                            db.last_insert_rowid(),
-                            file,
-                            meta.dev() as i64,
-                            meta.ino() as i64,
-                            cap
-                        ],
-                    )
-                    .unwrap();
-                }
-            }
-        }
+    }
+    if !meta.is_file() { return Ok(()); }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let kind = match ext.as_str() {
+        "epub" | "pdf" => "book",
+        "flac" | "mp3" | "ogg" | "wav" | "m4a" => "music",
+        "mp4" | "mkv" | "webm" | "m4v" | "mov" => match filter {
+            "series" => "series",
+            "any" if episode(path) => "series",
+            _ => "movie",
+        },
+        _ => return Ok(()),
+    };
+    if filter != "any" && filter != kind { return Ok(()); }
+    let Some(file) = path.to_str() else { return Ok(()) };
+    if db
+        .prepare_cached("SELECT 1 FROM playable WHERE path=?1")
+        .and_then(|mut statement| statement.exists([file]))
+        .map_err(std::io::Error::other)?
+    {
+        return Ok(());
+    }
+    let mut title = path.file_stem().unwrap().to_string_lossy().replace(['_', '.'], " ");
+    if (kind == "music" || kind == "series") && depth < 24 {
+        let mut folders: Vec<_> = path.ancestors().skip(1).take(usize::from(24-depth).min(2))
+            .filter_map(Path::file_name).map(|p| p.to_string_lossy()).collect();
+        folders.reverse();
+        title = format!("{} · {title}", folders.join(" "));
+    }
+    db.execute("INSERT INTO media VALUES (?,?,?)", params![kind, title, ext.to_uppercase()])
+        .map_err(std::io::Error::other)?;
+    #[cfg(unix)]
+    {
+        let mut key = [0u8; 24];
+        getrandom::getrandom(&mut key).map_err(std::io::Error::other)?;
+        let cap: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        db.execute("INSERT INTO playable VALUES(?,?,?,?,?)",
+            params![db.last_insert_rowid(),file,meta.dev() as i64,meta.ino() as i64,cap])
+            .map_err(std::io::Error::other)?;
     }
     Ok(())
 }
@@ -206,38 +177,10 @@ fn results(db: &Connection, kind: Kind, title: &str) -> Vec<Value> {
         .collect()
 }
 fn local_prompt(q: &str, filter: Kind) -> Search {
-    let mut parts: Vec<_> = q.split_whitespace().collect();
-    let first = |p: &[&str]| p.first().unwrap_or(&"").to_ascii_lowercase();
-    let command = first(&parts);
-    if matches!(
-        command.as_str(),
-        "find" | "show" | "play" | "get" | "search" | "watch" | "read" | "listen"
-    ) {
-        parts.remove(0);
-        while matches!(first(&parts).as_str(), "me" | "for" | "to" | "some") {
-            parts.remove(0);
-        }
-    }
-    let skip = usize::from(matches!(first(&parts).as_str(), "a" | "an" | "the"));
-    let kind = match first(parts.get(skip..).unwrap_or_default()).as_str() {
-        "movie" | "film" => Kind::Movie,
-        "book" | "novel" => Kind::Book,
-        "album" | "song" | "music" | "track" => Kind::Music,
-        "series" | "show" => Kind::Series,
-        _ => Kind::Any,
-    };
-    if kind != Kind::Any && parts.len() > skip + 1 {
-        parts.drain(..=skip);
-    }
-    if parts.is_empty() {
-        return Search {
-            kind: filter,
-            title: q.into(),
-        };
-    }
+    let plan = conversation::Plan::parse(q, None);
     Search {
-        kind: if filter == Kind::Any { kind } else { filter },
-        title: parts.join(" "),
+        kind: if filter == Kind::Any { plan.filter() } else { filter },
+        title: plan.term,
     }
 }
 
@@ -266,25 +209,15 @@ fn search(db: &Connection, input: Query, ready: bool) -> Value {
     json!({"items":items,"plan":plan,"used":used,"fallback":attempted&&!used})
 }
 
-/// A local session owns its in-memory catalog and exposes only status and search.
+/// The in-memory catalog belongs to a single desktop session.
 pub struct Library {
     db: Connection,
     ready: bool,
-    demo: bool,
 }
 impl Library {
     pub fn load(args: Vec<String>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let db = catalog();
 
-        let demo = args.is_empty();
-        if demo {
-            for line in EXAMPLES.lines() {
-                db.execute(
-                    "INSERT INTO media VALUES (?,?,?)",
-                    rusqlite::params_from_iter(line.split('|')),
-                )?;
-            }
-        }
         let mut budget = 50000;
         for arg in args {
             let (kind, root) = arg
@@ -299,15 +232,57 @@ impl Library {
         }
         let ready = inference::ready();
 
-        Ok(Self { db, ready, demo })
+        Ok(Self { db, ready })
+    }
+    pub fn add_paths(&mut self, paths: &[std::path::PathBuf], kind: &str) -> std::io::Result<usize> {
+        let tx = self.db.transaction().map_err(std::io::Error::other)?;
+        let before = tx.total_changes();
+        let mut budget = 50000usize.checked_sub(paths.len())
+            .ok_or_else(|| std::io::Error::other("Too many files"))?;
+        for path in paths {
+            scan(&tx, path, kind, 24, &mut budget)?;
+        }
+        let count = (tx.total_changes() - before) as usize / 2;
+        tx.commit().map_err(std::io::Error::other)?;
+        Ok(count)
+    }
+
+    /// Install on a worker without holding the library mutex during downloads.
+    pub fn setup_model_if_missing(session: &std::sync::Mutex<Self>) -> bool {
+        if session.lock().unwrap().ready { return true; }
+        let installed = inference::setup();
+        session.lock().unwrap().ready = installed;
+        installed
+    }
+
+    pub fn find(&self, plan: &conversation::Plan) -> Value {
+        let kind = plan.filter();
+        let used = self.ready && !plan.term.is_empty();
+        let suggested = if used { inference::infer(&plan.term) } else { None };
+        if let Some(mut search) = suggested {
+            if kind != Kind::Any { search.kind = kind; }
+            let mut rows = results(&self.db, search.kind, &search.title);
+            rows.retain(|row| plan.accepts(row["kind"].as_str().unwrap_or_default()));
+            if !rows.is_empty() {
+                return json!({"items":rows,"used":true});
+            }
+        }
+        let mut rows = if plan.kind == "screen" {
+            let mut videos = results(&self.db, Kind::Movie, &plan.term);
+            videos.extend(results(&self.db, Kind::Series, &plan.term));
+            videos
+        } else {
+            results(&self.db, kind, &plan.term)
+        };
+        rows.truncate(100);
+        json!({"items":rows,"used":false,"fallback":used})
     }
     #[cfg(not(unix))]
     pub fn media(&self, _: &str) -> Option<(&'static str, fs::File, u64)> {
         None
     }
     #[cfg(unix)]
-    pub fn media(&self, body: &str) -> Option<(&'static str, fs::File, u64)> {
-        use std::io::Read;
+    fn source(&self, body: &str) -> Option<(String, fs::File, u64)> {
         use std::os::unix::fs::OpenOptionsExt;
         if body.len() != 48 {
             return None;
@@ -320,19 +295,42 @@ impl Library {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .ok()?;
-        let mut file = fs::OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
+            .open(&path)
             .ok()?;
         let md = file.metadata().ok()?;
         if !md.is_file() || md.dev() as i64 != dev || md.ino() as i64 != ino {
             return None;
         }
+        Some((path, file, md.len()))
+    }
+    #[cfg(unix)]
+    pub fn epub(&self, cap: &str) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let (path, file, size) = self.source(cap)?;
+        const LIMIT: u64 = 32 * 1024 * 1024;
+        if !path.to_ascii_lowercase().ends_with(".epub") || size > LIMIT { return None; }
+        let mut bytes = vec![];
+        file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 == size).then_some(bytes)
+    }
+    #[cfg(unix)]
+    pub fn playback_path(&self, cap: &str) -> Option<String> {
+        let (path, mut file, _) = self.source(cap)?;
+        let mut header = [0; 12];
+        std::io::Read::read_exact(&mut file, &mut header).ok()?;
+        valid_media_header(&path, &header).then_some(path)
+    }
+    #[cfg(unix)]
+    pub fn media(&self, body: &str) -> Option<(&'static str, fs::File, u64)> {
+        use std::io::Read;
+        let (_,mut file,size) = self.source(body)?;
         let mut data = [0u8; 12];
         file.read_exact(&mut data).ok()?;
         let mime = media_mime(&data)?;
-        Some((mime, file, md.len()))
+        Some((mime, file, size))
     }
     pub fn answer(&self, question: &str, context: &str) -> Option<String> {
         if self.ready {
@@ -435,7 +433,7 @@ impl Library {
         (kind == "music").then_some((file, name, size))
     }
     pub fn status(&self) -> Value {
-        json!({"model":self.ready,"demo":self.demo,"native":cfg!(all(target_os="macos",feature="mac-app"))})
+        json!({"model":self.ready,"native":cfg!(target_os="macos")})
     }
     pub fn query(&self, body: &str) -> Option<Value> {
         if body.len() > 1024 {
@@ -454,13 +452,12 @@ mod tests {
     #[test]
     fn prompts_without_model() {
         let db = catalog();
-        for line in EXAMPLES.lines() {
-            db.execute(
-                "INSERT INTO media VALUES (?,?,?)",
-                rusqlite::params_from_iter(line.split('|')),
-            )
-            .unwrap();
-        }
+        db.execute_batch(
+            "INSERT INTO media VALUES
+                ('movie','Dune','MP4'), ('book','Dune','EPUB'),
+                ('music','Blue','WAV'), ('series','Dark','MKV')",
+        )
+        .unwrap();
         for (q, k) in [
             ("Find the movie Dune", "movie"),
             ("Show me the book Dune", "book"),
@@ -482,12 +479,10 @@ mod tests {
         }
     }
     #[test]
-    fn library_without_http() {
+    fn library_starts_empty_without_folders() {
         let lib = Library::load(vec![]).unwrap();
-        let data = lib
-            .query(r#"{"kind":"any","q":"Dune","ai":false}"#)
-            .unwrap();
-        assert_eq!(data["items"].as_array().unwrap().len(), 2);
+        let data = lib.query(r#"{"kind":"any","q":"","ai":false}"#).unwrap();
+        assert_eq!(data["items"], json!([]));
         assert!(lib
             .query(r#"{"kind":"any","q":"<|bad","ai":false}"#)
             .is_none());

@@ -1,0 +1,129 @@
+#![cfg(unix)]
+
+use media_finder::Library;
+use serde_json::{json, Value};
+use std::{fs, path::PathBuf};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let mut nonce = [0; 16];
+        getrandom::getrandom(&mut nonce).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("allmedia-{:032x}", u128::from_ne_bytes(nonce)));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, data: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        path
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn items(library: &Library, kind: &str, text: &str) -> Vec<Value> {
+    let query = json!({"kind": kind, "q": text, "ai": false});
+    let result = library.query(&query.to_string()).unwrap();
+    result["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn overlapping_drops_classify_files_once_and_keep_their_ids() {
+    let folder = Folder::new();
+    let song = folder.write("Artist/Album/Blue_Sky.FLAC", b"");
+    folder.write("Show/Season_02/Pilot.mkv", b"");
+    folder.write("Finale.S01E09.MP4", b"");
+    folder.write("Feature.mov", b"");
+    folder.write("Book.epub", b"");
+    folder.write(".hidden/Other.mkv", b"");
+    folder.write("Feature.srt", b"");
+
+    let mut library = Library::load(vec![]).unwrap();
+    let paths = [folder.0.clone(), song];
+    assert_eq!(library.add_paths(&paths, "any").unwrap(), 5);
+    let before = items(&library, "any", "");
+    assert_eq!(before.len(), 5);
+    let tracks = items(&library, "music", "sky ARTIST blue");
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0]["detail"], "FLAC");
+    assert_eq!(items(&library, "series", "").len(), 2);
+    assert_eq!(items(&library, "movie", "")[0]["title"], "Feature");
+    assert_eq!(items(&library, "book", "")[0]["title"], "Book");
+
+    assert_eq!(library.add_paths(&paths, "any").unwrap(), 0);
+    assert_eq!(items(&library, "any", ""), before);
+}
+
+#[test]
+fn failed_drop_rolls_back_only_the_new_batch_and_can_be_retried() {
+    let folder = Folder::new();
+    let mut library = Library::load(vec![]).unwrap();
+    let original = folder.write("Original.pdf", b"");
+    library.add_paths(&[original], "book").unwrap();
+    let before = items(&library, "book", "");
+    let paths = [folder.write("First.pdf", b""), folder.0.join("Second.pdf")];
+
+    assert!(library.add_paths(&paths, "book").is_err());
+    assert_eq!(items(&library, "book", ""), before);
+    folder.write("Second.pdf", b"");
+    assert_eq!(library.add_paths(&paths, "book").unwrap(), 2);
+    assert_eq!(items(&library, "book", "").len(), 3);
+}
+
+#[test]
+fn playback_and_copy_recheck_the_header_and_file_identity() {
+    let folder = Folder::new();
+    let wav = b"RIFF\x24\0\0\0WAVE";
+    let path = folder.write("Track.wav", wav);
+    let mut library = Library::load(vec![]).unwrap();
+    library
+        .add_paths(std::slice::from_ref(&path), "music")
+        .unwrap();
+    let rows = items(&library, "music", "track");
+    let id = rows[0]["media"].as_str().unwrap();
+    assert_eq!(library.playback_path(id).as_deref(), path.to_str());
+    assert!(library.copy_source(id).is_some());
+
+    // Keep the inode but change the content to another recognized format.
+    fs::write(&path, b"fLaC12345678").unwrap();
+    assert!(library.playback_path(id).is_none());
+    assert!(library.copy_source(id).is_none());
+
+    // Restore a valid header on a different inode at the same path.
+    let replacement = folder.write("Replacement.wav", wav);
+    fs::rename(replacement, &path).unwrap();
+    assert!(library.playback_path(id).is_none());
+    assert!(library.copy_source(id).is_none());
+}
+
+#[test]
+fn reader_only_opens_epubs_and_rechecks_size_after_indexing() {
+    let folder = Folder::new();
+    let bytes: &[u8] = b"PK\x03\x04book data";
+    let epub = folder.write("Novel.EPUB", bytes);
+    let pdf = folder.write("Other.pdf", bytes);
+    let mut library = Library::load(vec![]).unwrap();
+    library.add_paths(&[epub.clone(), pdf], "book").unwrap();
+    let novels = items(&library, "book", "Novel");
+    let other = items(&library, "book", "Other");
+    let id = novels[0]["media"].as_str().unwrap();
+    assert_eq!(library.epub(id).unwrap(), bytes);
+    assert!(library.epub(other[0]["media"].as_str().unwrap()).is_none());
+
+    fs::File::options()
+        .write(true)
+        .open(epub)
+        .unwrap()
+        .set_len(32 * 1024 * 1024 + 1)
+        .unwrap();
+    assert!(library.epub(id).is_none());
+}

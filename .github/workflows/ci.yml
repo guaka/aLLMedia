@@ -15,20 +15,14 @@ concurrency:
 
 jobs:
   linux:
-    name: Rust and Chromium
+    name: Rust core
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: npm ci
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run ci
+      - run: sh scripts/ci.sh
 
   mac:
     name: macOS Apple Silicon and Intel
@@ -41,24 +35,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm run build
-      - run: cargo test --locked --release --features mac-app
+      - run: sh scripts/ci.sh
       - name: Build both native app architectures
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           for arch in aarch64 x86_64; do
-            cargo build --locked --release --features mac-app --target "$arch-apple-darwin"
+            cargo build --locked --release --target "$arch-apple-darwin"
           done
       - name: Bundle verified model and sign the app ad hoc
         run: |
           sh scripts/setup.sh
           cp .local/llama.tar.gz .local/mac.tar.gz
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 --max-filesize 100000000 -o .local/yt-dlp_macos https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos
           python3 scripts/bundle-mac.py
       - name: Check the packaged app
         run: |
@@ -67,9 +54,11 @@ jobs:
           app="$RUNNER_TEMP/verify/aLLMedia.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$app/Contents/MacOS/aLLMedia" -verify_arch arm64 x86_64
+          otool -L "$app/Contents/MacOS/aLLMedia" > "$RUNNER_TEMP/frameworks.txt"
+          grep -q 'AppKit.framework' "$RUNNER_TEMP/frameworks.txt"
+          grep -q 'AVKit.framework' "$RUNNER_TEMP/frameworks.txt"
+          if grep -q 'WebKit.framework' "$RUNNER_TEMP/frameworks.txt"; then exit 1; fi
           test -x "$app/Contents/Helpers/llama-completion"
-          lipo "$app/Contents/Helpers/yt-dlp" -verify_arch arm64 x86_64
-          "$app/Contents/Helpers/yt-dlp" --ignore-config --version
           cmp .local/model "$app/Contents/Resources/.local/model"
           cp .local/releases/aLLMedia-*-macOS.zip "aLLMedia-macOS-${GITHUB_SHA:0:8}.zip"
       - name: Upload the universal Mac ZIP

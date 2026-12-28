@@ -59,7 +59,7 @@ const RUNNER: &str = include_str!("../scripts/infer.sh");
 const RUNNER: &str = "";
 
 fn resources() -> Option<std::path::PathBuf> {
-    #[cfg(all(target_os = "macos", feature = "mac-app"))]
+    #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().ok()?;
         let contents = exe.parent()?.parent()?;
@@ -81,23 +81,8 @@ fn runtime() -> std::path::PathBuf {
     root().join(".local/llama")
 }
 
-pub fn setup_if_missing() {
-    if resources().is_some() || RUNNER.is_empty()
-        || std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some()
-        || (root().join(".local/model").is_file() && runtime().join("llama-completion").is_file()) {
-        return;
-    }
-    eprintln!("Setting up local Qwen3 0.6B and llama.cpp (about 415 MB)…");
-    let result = Command::new("/bin/sh").arg("scripts/setup.sh").current_dir(root()).status();
-    if !matches!(result, Ok(status) if status.success()) {
-        eprintln!("Qwen setup failed. Keyword search is available. Restart to retry.");
-    }
-}
-pub fn ready() -> bool {
-    if std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
-        return false;
-    }
-    if RUNNER.is_empty() {
+fn enabled() -> bool {
+    if RUNNER.is_empty() || std::env::var_os("MEDIA_FINDER_KEYWORDS_ONLY").is_some() {
         return false;
     }
     #[cfg(target_os = "macos")]
@@ -105,12 +90,33 @@ pub fn ready() -> bool {
         return false;
     }
 
+    true
+}
+
+pub fn setup() -> bool {
+    if !enabled() || resources().is_some() {
+        return false;
+    }
+    eprintln!("Setting up local Qwen3 0.6B and llama.cpp (about 415 MB)…");
+    let result = Command::new("/bin/sh")
+        .arg("scripts/setup.sh")
+        .current_dir(root())
+        .status();
+    if matches!(result, Ok(status) if status.success()) && ready() {
+        return true;
+    }
+    eprintln!("Qwen setup failed. Keyword search is available. Restart to retry.");
+    false
+}
+pub fn ready() -> bool {
+    if !enabled() || !runtime().join("llama-completion").is_file() {
+        return false;
+    }
     let Ok(mut f) = File::open(root().join(".local/model")) else {
         return false;
     };
     let mut hash = Sha256::new();
-    runtime().join("llama-completion").is_file()
-        && io::copy(&mut f, &mut hash).ok() == Some(396705472)
+    io::copy(&mut f, &mut hash).ok() == Some(396705472)
         && format!("{:x}", hash.finalize())
             == "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
 }
@@ -197,6 +203,14 @@ fn generate(prompt: &str, chat: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cargo_builds_use_the_checkout_even_with_mac_app_enabled() {
+        let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(root(), checkout);
+        assert_eq!(runtime(), checkout.join(".local/llama"));
+        assert!(checkout.join("scripts/setup.sh").is_file());
+    }
+
     #[test]
     fn rejects_hostile_plans() {
         for raw in [
