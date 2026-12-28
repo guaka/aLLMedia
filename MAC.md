@@ -16,7 +16,7 @@ Movie results can include a year and cast from IMDb, with Wikipedia as a fallbac
 
 Drop files or folders onto the window. You can add more without clearing the conversation. These files stay available for the session. Use **Save to aLLMedia** on supported audio or video to keep a separate copy in the app after quitting. Saved files can be up to 16 GiB each and live under `~/Library/Application Support/aLLMedia/Media/`. Allow enough disk space for the copy. The app leaves the original in place and remembers where you stopped playing the saved copy.
 
-Choose **Play** or **Watch**, or type “play the second one”, “pause”, “resume”, “next” or “what’s playing?”. An artist name can start a matching local track. YouTube results show play and download icons. They activate when the title matches one track in your library. The download icon saves that track to aLLMedia or exports a copy of a saved track. Online music listings stay inside the app. aLLMedia does not open YouTube or fetch music, movies or episodes. Playback depends on your Mac’s codecs.
+Choose **Play** or **Watch**, or type “play the second one”, “pause”, “resume”, “next” or “what’s playing?”. An artist name can start a matching local track. YouTube results marked **Title only** have no audio available. Play and download icons appear only when the title matches one track in your library. The download icon saves that track to aLLMedia or exports a copy of a saved track. Online music listings stay inside the app. aLLMedia does not open YouTube or fetch music, movies or episodes. Playback depends on your Mac’s codecs.
 
 ## Read an EPUB
 

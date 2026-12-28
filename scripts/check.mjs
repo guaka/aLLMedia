@@ -134,10 +134,10 @@ try {
   await input.press("Enter");
   await page.getByText("Example video").waitFor();
   assert.equal(await page.locator(".hit").count(), 1);
-  assert.equal(
-    await page.locator(".track-result button:disabled svg").count(),
-    2,
-  );
+  const listing = page.locator('[data-kind="music"] .hit');
+  await listing.getByText("Title only", { exact: true }).waitFor();
+  assert.equal(await listing.locator("button, a").count(), 0);
+  assert.equal(await page.locator("audio,iframe").count(), 0);
   assert.equal(await page.locator("input[type=file]").count(), 0);
   assert.equal(
     await page
