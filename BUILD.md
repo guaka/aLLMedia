@@ -15,7 +15,7 @@ On Apple Silicon, the first source launch can download the verified model and ru
 sh scripts/ci.sh
 ```
 
-This runs the Rust tests in keyword mode. On macOS it also builds the app and runs native checks and a two-launch AppKit test with Python 3.9+. Run `python3 scripts/check-e2e.py` in a graphical session to run just that scenario. It opens the app twice with temporary chat and library storage, checks the UTC build timestamp, saves generated audio, removes the original and verifies private search and chat restoration after restart. The build timestamp defaults to compilation time and honors `SOURCE_DATE_EPOCH` (Unix seconds).
+This runs the Rust tests in keyword mode. On macOS it also builds the app and runs native checks and a two-launch AppKit test with Python 3.9+. Run `python3 scripts/check-e2e.py` in a graphical session to run just that scenario. The test app runs in the background without showing windows or taking focus. It launches twice with temporary chat and library storage, checks the UTC build timestamp, saves generated audio, removes the original and verifies private search and chat restoration after restart. The build timestamp defaults to compilation time and honors `SOURCE_DATE_EPOCH` (Unix seconds).
 
 On macOS, install `rustup component add llvm-tools-preview` and run `python3 scripts/coverage.py` for line coverage. Add `--real-model` for the installed model or `--live-archive` for the public Archive metadata check. The E2E scenario runs separately from coverage. GitHub Actions updates a single PR comment with coverage, E2E, Rust, native and packaging results when CI finishes.
 

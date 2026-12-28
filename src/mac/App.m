@@ -37,6 +37,15 @@ static NSView *spacer(void) {
     return view;
 }
 
+static void presentWindow(id window) {
+#ifdef ALLMEDIA_E2E
+    // Exercise real layouts without ordering a window onto the desktop.
+    [[window contentView] layoutSubtreeIfNeeded];
+#else
+    [window makeKeyAndOrderFront:nil];
+#endif
+}
+
 @interface AMButton : NSButton
 @property(nonatomic,strong) id payload;
 @end
@@ -257,11 +266,13 @@ static NSView *spacer(void) {
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [self buildWindowWithChats:readChats()];
     [_window center];
-    [_window makeKeyAndOrderFront:nil];
+    presentWindow(_window);
     [self updateTabs];
     [self render];
     [_table scrollPoint:_tab.origin];
+#ifndef ALLMEDIA_E2E
     [NSApp activateIgnoringOtherApps:YES];
+#endif
     [self focus:nil];
     [self loadLibrary:@{@"action":@"start"}];
     [self updateModels:@{@"action":@"restoreModel"} message:@"Keyword search ready · Checking local model…"];
@@ -452,7 +463,7 @@ static NSView *spacer(void) {
     [self renderSettings];
     if ([_settingsTabs.selectedTabViewItem.identifier isEqual:@"Plex"])
         [_plexConnection verifyPlex:_private.state == NSControlStateValueOn];
-    [_settings makeKeyAndOrderFront:nil];
+    presentWindow(_settings);
 }
 
 - (void)updateModels:(NSDictionary *)data message:(NSString *)message {
@@ -1381,9 +1392,17 @@ static NSView *spacer(void) {
 void am_run(const uint8_t *icon, size_t size) {
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
+#ifdef ALLMEDIA_E2E
+        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        if (app.activationPolicy != NSApplicationActivationPolicyProhibited) {
+            fprintf(stderr,"Cannot run AppKit tests in the background\n");
+            exit(1);
+        }
+#else
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSImage *image = [[NSImage alloc] initWithData:[NSData dataWithBytes:icon length:size]];
         if (image) app.applicationIconImage = image;
+#endif
         __attribute__((objc_precise_lifetime)) AMApp *delegate = [AMApp new];
         app.delegate = delegate;
         [app run];
