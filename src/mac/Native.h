@@ -4,7 +4,7 @@
 // only for the duration of the callback.
 extern char *am_call(const char *input);
 extern void am_release(char *value);
-extern void am_read(const char *identifier, bool downloaded,
+extern void am_read(const char *identifier, bool downloaded, bool pdf,
                     void (*consume)(const uint8_t *, size_t, const char *, void *), void *context);
 void am_run(const uint8_t *icon, size_t size);
 
@@ -26,8 +26,13 @@ static inline NSDictionary *AMPosition(NSString *key) {
 }
 
 NSArray *AMChapters(NSData *bytes);
-@interface AMReader : NSWindowController <NSWindowDelegate>
+@protocol AMBookReader <NSWindowDelegate>
 + (NSDictionary *)loadBook:(NSDictionary *)book;
 - (instancetype)initWithBook:(NSDictionary *)book;
 - (void)remember;
+@end
+
+@interface AMReader : NSWindowController <AMBookReader>
+@end
+@interface AMPDFReader : NSWindowController <AMBookReader>
 @end
