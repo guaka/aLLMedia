@@ -37,6 +37,7 @@ jobs:
           persist-credentials: false
       - run: sh scripts/ci.sh
       - run: python3 tests/test_ci_comment.py
+      - run: python3 tests/test_retry_runner.py
       - run: cargo test --locked --manifest-path mobile/core/Cargo.toml
 
   android:
