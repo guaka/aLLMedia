@@ -1,6 +1,7 @@
 #import "platform.h"
 #import <PDFKit/PDFKit.h>
 #include <assert.h>
+#include <unistd.h>
 #include "chat-results.h"
 #include "workflow.h"
 
@@ -296,28 +297,41 @@ static void checkSettings(void) {
 
 #include "interactions.h"
 
+// A modal AppKit call can block the main run loop, including its timers.
+static void runCheck(const char *name, void (*check)(void)) {
+    fprintf(stderr, "RUN %s (60s timeout)\n", name);
+    alarm(60);
+    check();
+    alarm(0);
+}
+#define RUN_CHECK(check) runCheck(#check, check)
+
 int main(void) {
     @autoreleasepool {
+        fprintf(stderr, "RUN AppKit setup (60s timeout)\n");
+        alarm(60);
         [TestApplication sharedApplication];
         assert([NSApp isKindOfClass:TestApplication.class]);
         AMSearchTab *privateDraft = [AMSearchTab new];
         privateDraft.draft = @" magnet:?xt=urn:btih:example";
         assert([chatSnapshot(@[privateDraft],privateDraft,NO)[@"tabs"][0][@"draft"] isEqual:@""]);
-        checkDiscovery();
-        checkPDF();
-        checkSettings();
-        checkResultRows();
-        checkSavedResults();
-        checkRestoredSearch();
-        checkChatRecovery();
-        checkWorkflow();
-        checkSearchReplies();
-        checkDisabledLookups();
-        checkSearchPrivacy();
-        checkTransfers();
-        checkConnections();
-        checkDialogs();
-        checkLifecycle();
+        RUN_CHECK(checkDiscovery);
+        RUN_CHECK(checkPDF);
+        RUN_CHECK(checkSettings);
+        RUN_CHECK(checkResultRows);
+        RUN_CHECK(checkSavedResults);
+        RUN_CHECK(checkRestoredSearch);
+        RUN_CHECK(checkChatRecovery);
+        RUN_CHECK(checkWorkflow);
+        RUN_CHECK(checkSearchReplies);
+        RUN_CHECK(checkDisabledLookups);
+        RUN_CHECK(checkSearchPrivacy);
+        RUN_CHECK(checkTransfers);
+        RUN_CHECK(checkConnections);
+        RUN_CHECK(checkDialogs);
+        RUN_CHECK(checkLifecycle);
+        fprintf(stderr, "RUN tab controls (60s timeout)\n");
+        alarm(60);
         AMApp *app = [AMApp new];
         [app menus];
         NSMenu *library = [NSApp.mainMenu itemAtIndex:1].submenu;

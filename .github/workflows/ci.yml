@@ -17,29 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  coverage:
-    if: github.event_name == 'pull_request'
-    name: Measure line coverage
-    # Keep coverage independent of the Apple Silicon packaging queue.
-    runs-on: macos-26-intel
-    timeout-minutes: 35
-    outputs:
-      percent: ${{ steps.report.outputs.percent }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup component add llvm-tools-preview
-      - id: report
-        run: python3 scripts/coverage.py
-
   coverage-result:
-    needs: coverage
-    name: Line coverage ${{ needs.coverage.outputs.percent }}
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.outputs.percent != '' }}
+    name: Line coverage ${{ needs.mac.outputs.percent }}
     runs-on: ubuntu-24.04
     steps:
       - env:
-          COVERAGE: ${{ needs.coverage.outputs.percent }}
+          COVERAGE: ${{ needs.mac.outputs.percent }}
         run: echo "Line coverage $COVERAGE" >> "$GITHUB_STEP_SUMMARY"
 
   linux:
@@ -139,6 +124,8 @@ jobs:
     name: macOS Apple Silicon and Intel
     runs-on: macos-26
     timeout-minutes: 35
+    outputs:
+      percent: ${{ steps.report.outputs.percent }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
       MEDIA_FINDER_KEYWORDS_ONLY: "1"
@@ -184,3 +171,11 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 3
+      # Reuse the Apple Silicon test host instead of queuing another Mac.
+      - name: Measure line coverage
+        id: report
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 15
+        run: |
+          rustup component add llvm-tools-preview
+          python3 scripts/coverage.py
