@@ -131,12 +131,22 @@ pub fn torrent(id: &str) -> Option<(Vec<u8>, String)> {
     .ok()?;
     let (expected, rights) = verified_file(id, &data)?;
     let url = format!("https://archive.org/download/{id}/{id}_archive.torrent");
+    #[cfg(test)]
+    let url = tests::download_url(url, crate::catalogs::LIVE_ARCHIVE.get())?;
     let bytes = download(&url, expected)?;
     Some((bytes, format!("Internet Archive · {id} · {rights}")))
 }
 
 fn download(url: &str, expected: &str) -> Option<Vec<u8>> {
-    let client = reqwest::blocking::Client::builder()
+    download_with(reqwest::blocking::Client::builder(), url, expected)
+}
+
+fn download_with(
+    builder: reqwest::blocking::ClientBuilder,
+    url: &str,
+    expected: &str,
+) -> Option<Vec<u8>> {
+    let client = builder
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let url = attempt.url();
@@ -211,9 +221,31 @@ mod tests {
         assert!(verified_file("book", &data).is_none());
     }
 
+    use std::{
+        io::Write,
+        net::{SocketAddr, TcpListener},
+    };
+
+    fn serve(status: &'static str, body: Vec<u8>) -> (SocketAddr, std::thread::JoinHandle<()>) {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let mut buf = [0; 4096];
+            assert!(client.read(&mut buf).unwrap() > 0);
+            write!(
+                client,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            client.write_all(&body).unwrap();
+        });
+        (addr, worker)
+    }
+
     #[test]
     fn verify_download_before_use() {
-        use std::{io::Write, net::TcpListener};
         let bytes = crate::torrents::tests::fixture("track.wav");
         let digest = librqbit::torrent_from_bytes(&bytes)
             .unwrap()
@@ -228,29 +260,66 @@ mod tests {
                 false,
             ),
         ] {
-            let server = TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}/file", server.local_addr().unwrap());
-            let body = bytes.clone();
-            let worker = std::thread::spawn(move || {
-                let (mut client, _) = server.accept().unwrap();
-                let mut buf = [0; 4096];
-                assert!(client.read(&mut buf).unwrap() > 0);
-                write!(
-                    client,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n",
-                    body.len()
-                )
-                .unwrap();
-                client.write_all(&body).unwrap();
-            });
+            let (addr, worker) = serve(status, bytes.clone());
+            let url = format!("http://{addr}/file");
             assert_eq!(download(&url, expected), accepted.then(|| bytes.clone()));
             worker.join().unwrap();
         }
     }
+    thread_local! {
+        static FIXTURE: std::cell::Cell<Option<SocketAddr>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[test]
+    fn follows_archive_https_redirect_but_requires_tls() {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let builder = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .resolve("fixture.archive.org", target.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut client, _) = target.accept().unwrap();
+            let mut record = [0; 1];
+            client.read_exact(&mut record).unwrap();
+            tx.send(record[0]).unwrap();
+        });
+        let (addr, redirect) = serve(
+            "302 Found\r\nLocation: https://fixture.archive.org/file",
+            vec![],
+        );
+        assert!(download_with(builder, &format!("http://{addr}/file"), "wrong").is_none());
+        redirect.join().unwrap();
+        // TLS handshake record; a rejected redirect would never reach this listener.
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), 0x16);
+    }
+
+    const CANONICAL: &str =
+        "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_328_archive.torrent";
+
+    pub(super) fn download_url(url: String, live: bool) -> Option<String> {
+        if live {
+            return Some(url);
+        }
+        assert_eq!(url, CANONICAL);
+        Some(format!("http://{}/file", FIXTURE.get()?))
+    }
+
+    #[test]
+    fn offline_archive_metadata() {
+        assert_eq!(
+            download_url(CANONICAL.into(), true).as_deref(),
+            Some(CANONICAL)
+        );
+        let (addr, worker) = serve("200 OK", crate::torrents::tests::fixture("track.wav"));
+        FIXTURE.set(Some(addr));
+        live_archive_metadata();
+        worker.join().unwrap();
+    }
+
     #[test]
     #[ignore = "live Internet Archive catalog and metainfo only"]
     fn live_archive_metadata() {
-        crate::catalogs::LIVE_ARCHIVE.set(true);
+        crate::catalogs::LIVE_ARCHIVE.set(FIXTURE.get().is_none());
         let plan = Plan {
             kind: "movie".into(),
             term: "Big Buck Bunny".into(),

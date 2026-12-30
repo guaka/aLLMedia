@@ -185,7 +185,7 @@ fn generate(model: &Model, prompt: &str, chat: bool) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[test]
     fn model_prompt_formats_keep_role_boundaries() {
@@ -252,7 +252,7 @@ mod tests {
     }
     #[test]
     #[ignore = "requires verified local model and OS sandbox"]
-    fn real_model() {
+    pub(crate) fn real_model() {
         let model = crate::models::selected().unwrap();
         let reply = reply(model, "Recommend a science fiction book and say why.", "").unwrap();
         println!("Local reply: {reply}");

@@ -16,6 +16,14 @@ pub(crate) fn get(url: &str, limit: u64, seconds: u8) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[test]
+fn curl_rejects_malformed_archive_urls() {
+    LIVE_ARCHIVE.set(true);
+    // A literal NUL cannot be passed to exec, so no request can leave the host.
+    assert!(get("https://archive.org/\0", 128, 1).is_none());
+}
+
+#[cfg(test)]
 thread_local! {
     // Only the opt-in metadata check can contact Archive, on its own test thread.
     pub(crate) static LIVE_ARCHIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
