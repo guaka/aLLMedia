@@ -96,8 +96,13 @@ impl Desktop {
         while !context.is_char_boundary(end) { end -= 1; }
         context.truncate(end);
         let library = self.library.lock().ok()?;
-        if let Some(text) = library.answer(q, &context) {
-            return Some(json!({"answer":text, "model":true,"modelName":library.model_name()}));
+        let answer = library.answer(q, &context);
+        Some(Self::format_reply(data, q, answer, library.model_name()))
+    }
+
+    fn format_reply(data: &Value, q: &str, answer: Option<String>, model: Option<&str>) -> Value {
+        if let Some(text) = answer {
+            return json!({"answer":text, "model":true,"modelName":model});
         }
         let first = &data["context"]["results"][0];
         let text = if matches!(q.to_lowercase().trim_matches(['!','.', '?']), "hi"|"hello"|"hey") {
@@ -108,7 +113,7 @@ impl Desktop {
         } else {
             "Try “Find Dune” or drop a music folder into the window.".to_string()
         };
-        Some(json!({"answer":text}))
+        json!({"answer":text})
     }
 
     pub fn action(&self, data: &Value) -> Option<Value> {
@@ -215,6 +220,12 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_reply_takes_priority_over_greeting() {
+        let reply = Desktop::format_reply(&json!({}), "hello", Some("Welcome".into()), Some("Fixture"));
+        assert_eq!(reply, json!({"answer":"Welcome","model":true,"modelName":"Fixture"}));
+    }
 
     #[test]
     fn desktop_routes_private_search_and_opens_only_indexed_files() {

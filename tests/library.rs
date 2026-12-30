@@ -37,6 +37,52 @@ fn items(library: &Library, kind: &str, text: &str) -> Vec<Value> {
 }
 
 #[test]
+fn local_browse_pages_and_validates_streams() {
+    use std::io::Read;
+    let dir = Folder::new();
+    let mut index = Library::local_index();
+    for i in 0..101 {
+        dir.write(&format!("Track{i:03}.mp3"), b"ID3.........");
+    }
+    dir.write("Novel.epub", b"PK\x03\x04........");
+    dir.write("Paper.pdf", b"%PDF-1.7....");
+    dir.write("Invalid.pdf", b"............");
+    index.add_paths(&[dir.0.clone()], "any").unwrap();
+    assert!(index.browse("unknown", "", 0).is_none());
+    assert!(index.browse("any", "\n", 0).is_none());
+    assert!(index.browse("any", &"x".repeat(321), 0).is_none());
+    let page = index.browse("music", "Track", 0).unwrap();
+    assert_eq!(page["items"].as_array().unwrap().len(), 100);
+    assert_eq!(page["more"], true);
+    let last = index.browse("music", "Track", 100).unwrap();
+    assert_eq!(last["items"].as_array().unwrap().len(), 1);
+    assert_eq!(last["more"], false);
+    assert!(last["items"][0]["title"]
+        .as_str()
+        .unwrap()
+        .contains("Track100"));
+    let cap = |term| {
+        index.browse("any", term, 0).unwrap()["items"][0]["media"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for (term, expected, bytes) in [
+        ("Track100", "audio/mpeg", b"ID3........."),
+        ("Novel", "application/epub+zip", b"PK\x03\x04........"),
+        ("Paper", "application/pdf", b"%PDF-1.7...."),
+    ] {
+        let (mut file, mime, size) = index.stream(&cap(term)).unwrap();
+        assert_eq!((mime, size), (expected, 12));
+        let mut content = Vec::new();
+        file.read_to_end(&mut content).unwrap();
+        assert_eq!(&content, bytes);
+    }
+    assert!(index.stream(&cap("Invalid")).is_none());
+    assert!(index.stream("Paper.pdf").is_none());
+}
+
+#[test]
 fn startup_folders_and_screen_filter() {
     let dir = Folder::new();
     let file = dir.write("movies/Blue.mp4", b"0000ftypisom");
@@ -162,7 +208,9 @@ fn reader_checks_format_and_rechecks_size_after_indexing() {
     let epub = folder.write("Novel.EPUB", bytes);
     let pdf = folder.write("Other.pdf", bytes);
     let mut library = Library::load(vec![]).unwrap();
-    library.add_paths(&[epub.clone(), pdf.clone()], "book").unwrap();
+    library
+        .add_paths(&[epub.clone(), pdf.clone()], "book")
+        .unwrap();
     let novels = items(&library, "book", "Novel");
     let other = items(&library, "book", "Other");
     let id = novels[0]["media"].as_str().unwrap();

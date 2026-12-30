@@ -29,5 +29,7 @@ fn capabilities_are_explicit() {
     assert!(mobile("empty", "voices").contains("multi.amvoice first"));
     assert!(mobile("multi", "Portuguese").contains("Import pt.amvoice"));
     assert!(mobile("pt", "Plex").contains("Mac"));
+    assert!(mobile("empty", "import books").contains("Library"));
+    assert!(mobile("empty", "import voice pack").contains("multi.amvoice"));
     assert!(desktop().contains("optional"));
 }

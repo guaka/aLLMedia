@@ -88,6 +88,8 @@ fn check_model() {
         return;
     }
     assert_eq!(state["active"], "fixture");
+    // Run the same reply and extraction contract as the opt-in model check.
+    inference::tests::real_model();
     let cold = Mutex::new(Library::load_for_desktop(vec![]).unwrap());
     assert_eq!(
         Library::models(&cold, "restoreModel", "")["active"],

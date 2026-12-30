@@ -2,6 +2,12 @@ use media_finder::conversation::{route, Plan};
 use serde_json::json;
 
 #[test]
+fn plugin_help_answers_locally() {
+    let result = route("Help Kokoro?", None, true).unwrap();
+    assert_eq!(result, json!({"answer": media_finder::guide::desktop()}));
+}
+
+#[test]
 fn private_play_request_can_be_refined_without_replaying_or_going_online() {
     let result = route("Could you watch Dune 1984", None, true).unwrap();
     let previous: Plan = serde_json::from_value(result["plan"].clone()).unwrap();

@@ -6,6 +6,10 @@ case "$url" in
   https://archive.org/advancedsearch.php*)
     printf '%s' '{"response":{"docs":[{"identifier":"sample","title":"Blue","mediatype":"audio","licenseurl":"https://creativecommons.org/publicdomain/mark/1.0/"}]}}'
     ;;
+  https://archive.org/metadata/BigBuckBunny_328)
+    # Info hash of torrents::tests::fixture("track.wav").
+    printf '%s' '{"metadata":{"identifier":"BigBuckBunny_328","licenseurl":"https://creativecommons.org/licenses/by/4.0/"},"files":[{"name":"BigBuckBunny_328_archive.torrent","format":"Archive BitTorrent","source":"metadata","btih":"06122a9d512157320566d3470fa73dc8674441fe"}]}'
+    ;;
   https://archive.org/metadata/withdrawn)
     printf '%s' '{"metadata":{"identifier":"withdrawn"},"is_dark":true}'
     ;;
